@@ -137,7 +137,7 @@ Fork, then edit `wrangler.jsonc`: give the worker your own name, pick rate-limit
 ## CI
 - `.github/workflows/ci.yml`: unit tests, `node --check` on the app's JavaScript, the relay test and the two-browser test against `wrangler dev`, on every pull request and push.
 - `.github/workflows/deploy.yml`: deploys the relay and web app on push to `main`.
-- `.github/workflows/native.yml`: unsigned iOS, Mac and Android builds on pull requests that touch `native/`; run it by hand with "upload" ticked to sign and send builds to TestFlight and Google Play. Secrets: [docs/NATIVE.md](docs/NATIVE.md).
+- `.github/workflows/native.yml`: an unsigned Android build on pull requests that touch `native/` (iOS and Mac need macOS runners, so they build only on manual runs); run it by hand with "upload" ticked to sign and send builds to TestFlight and Google Play. Secrets: [docs/NATIVE.md](docs/NATIVE.md).
 
 ## Contributing
 Issues and pull requests are welcome. Read [docs/SPEC.md](docs/SPEC.md) first: its rules (no logging in the relay, no `innerHTML`, no ids in URLs, nothing that protects a message behind Pro) are enforced by `test/static.test.mjs` and by review. Changes to the protocol or the crypto need a clear reason and tests.

@@ -1,7 +1,7 @@
 name: Deadrop apps
 # Builds the iOS, Mac and Android apps from this repository (Capacitor shell in native/, web app in public/).
 # The Mac app is the same iOS target built for Mac Catalyst (native/tools/capacitor-catalyst.sh).
-# Pull requests: unsigned test builds, no secrets needed.
+# Pull requests: unsigned Android test build only (no macOS runners), no secrets needed.
 # Run it by hand with "upload" ticked to sign and send a build to TestFlight and Google Play (internal testing).
 # Secrets and first-time setup: docs/NATIVE.md
 on:
@@ -80,7 +80,8 @@ jobs:
           status: draft
 
   ios:
-    if: ${{ github.event_name == 'pull_request' || inputs.ios }}
+    # Not on pull requests: macOS runners often stall on GitHub capacity. Runs on a manual (TestFlight) run with "ios" ticked.
+    if: ${{ inputs.ios }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
