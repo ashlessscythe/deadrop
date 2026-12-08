@@ -80,7 +80,8 @@ export default {
     }
     if (url.pathname === '/relay/v1/app/ios') {
       if (request.method !== 'GET') return reply(405);
-      return new Response(JSON.stringify(await storeVersion()), { headers: { ...CORS, 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'application/json' } });
+      const found = await storeVersion();
+      return new Response(JSON.stringify(found), { headers: { ...CORS, 'Cache-Control': found.version ? 'public, max-age=3600' : 'no-store', 'Content-Type': 'application/json' } });
     }
     const mailbox = (sid) => env.MAILBOX.get(env.MAILBOX.idFromName(sid));
     if (url.pathname === '/relay/v1/report' || url.pathname.startsWith('/relay/v1/reports')) return handleReports(request, env, url, reply, mailbox);
