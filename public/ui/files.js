@@ -161,9 +161,10 @@ export function fileBlock(M, cid, m) {
 
 /**
  * A file kept on this device outside a chat (a note's files). `read()` returns its bytes.
- * Pictures open in a sheet, everything else is only saved; `onRemove` adds a Remove button.
+ * Pictures open in a sheet, everything else is only saved; `onRemove` adds a Remove button. A file that
+ * is not here (`gone`) gets a "Get it" button when `onGet` is set (it asks our other devices for it).
  */
-export function storedFileBlock(f, read, { onRemove } = {}) {
+export function storedFileBlock(f, read, { onRemove, onGet } = {}) {
   const run = (label, fn) => async (e) => {
     e.stopPropagation();
     const b = e.currentTarget;
@@ -190,7 +191,10 @@ export function storedFileBlock(f, read, { onRemove } = {}) {
   };
   return h('div', { class: 'file note-file' }, thumb,
     h('div', { class: 'file-line' }, icon('clip', 16), h('span', { class: 'file-name' }, f.name), h('span', { class: 'file-size' }, sizeLabel(f.size))),
-    f.gone ? h('span', { class: 'muted small' }, 'Not on this device (restored from a backup)')
+    f.gone && onGet ? h('div', { class: 'row' },
+        h('span', { class: 'muted small' }, 'Not on this device yet.'),
+        h('button', { class: 'btn file-act', type: 'button', onclick: run('Asking…', onGet) }, 'Get it'))
+    : f.gone ? h('span', { class: 'muted small' }, 'Not on this device. Only its name was copied here.')
       : h('div', { class: 'row' },
           h('button', { class: 'btn file-act', type: 'button', onclick: run(inline ? 'Opening…' : 'Saving…', open) }, inline ? 'View' : 'Save'),
           onRemove ? h('button', { class: 'btn ghost file-act', type: 'button', onclick: (e) => { e.stopPropagation(); onRemove(); } }, 'Remove') : null),

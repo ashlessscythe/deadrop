@@ -438,6 +438,11 @@ export class Messenger extends EventTarget {
       if (cid) this.#emit('shared-note', { cid, chat: p.chat, from: this.#me(), own: true, n: p.n, del: p.del });
     }
     else if (p?.t === 'note') this.#emit('note-sync', { note: p.n, removed: typeof p.del === 'string' ? p.del : null });
+    else if (p?.t === 'nfile' && ID_RE.test(p.note) && ID_RE.test(p.f?.id) && ID_RE.test(p.c?.id) && p.c.key instanceof Uint8Array && p.c.key.length === 32
+      && Number.isInteger(p.f.size) && p.f.size > 0 && p.f.size <= F.MAX_FILE && p.c.n === F.chunkCount(p.f.size)) {
+      this.#emit('note-file', { note: p.note, f: p.f, c: { id: p.c.id, key: p.c.key, n: p.c.n } });
+    }
+    else if (p?.t === 'nfile-want' && ID_RE.test(p.note) && ID_RE.test(p.f) && device.did) this.#emit('note-file-want', { note: p.note, f: p.f, did: device.did });
   }
 
   /** Queue a payload to one of our own devices. Caller holds the lock. */
@@ -500,6 +505,49 @@ export class Messenger extends EventTarget {
     if (!this.#ownDevices.length) return Promise.resolve();
     return this.#locked(() => this.#syncOut(removedId ? { t: 'note', del: removedId } : { t: 'note', n: backupNote(note) }));
   }
+
+  /** True when this device has other devices linked to it. */
+  get hasLinkedDevices() { return this.#ownDevices.some((d) => d.did && !d.pending); }
+
+  /**
+   * Copy a file kept with a private note to our other devices (all of them, or the one with device id
+   * `did`). Each device gets its own encrypted copy in its own mailbox, then a `nfile` message with the
+   * key; it fetches the copy, keeps it with the note and clears it off the relay (docs/SYNC.md, O7).
+   * `file` is the note's file record, `bytes` its contents.
+   */
+  async sendNoteFile(noteId, file, bytes, did) {
+    if (!ID_RE.test(noteId) || !ID_RE.test(file?.id) || !(bytes instanceof Uint8Array) || !bytes.length) return;
+    const n = F.chunkCount(bytes.length);
+    const meta = { id: file.id, name: F.safeName(file.name), type: F.safeType(file.type), size: bytes.length, ts: file.ts };
+    if (file.thumb instanceof Uint8Array && file.thumb.length && file.thumb.length <= F.MAX_THUMB) meta.thumb = file.thumb;
+    const to = this.#ownDevices.filter((d) => d.did && !d.pending && d.peer && (!did || d.did === did));
+    for (const d of to) {
+      const copy = F.newCopy();
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) {
+        const { status } = await blobPut(d.peer.relay, d.peer.sid, d.peer.tok, copy.id, i, F.sealChunk(copy.key, copy.id, i, n, F.plainChunk(bytes, i)));
+        ok = status === 201;
+      }
+      if (!ok) continue;   // that device can still ask for it later ("Get it")
+      await this.#locked(() => this.#toDevice(d, { t: 'nfile', note: noteId, f: meta, c: { id: copy.id, key: copy.key, n } }).catch(() => {}));
+    }
+  }
+
+  /** Ask our other devices for a note's file that is not on this device. Whichever has it sends it. */
+  askNoteFile(noteId, fileId) {
+    if (!this.hasLinkedDevices) return Promise.resolve();
+    return this.#locked(() => this.#syncOut({ t: 'nfile-want', note: noteId, f: fileId }));
+  }
+
+  /** One opened chunk of a note file copy waiting in our mailbox (from `nfile`). Null when it is gone. */
+  async noteFileChunk(c, i) {
+    const sealed = await blobGet(this.mailbox.relay, b64u(this.mailbox.sid), c.id, i);
+    if (!sealed) return null;
+    return F.openChunk(c.key, c.id, i, c.n, sealed);
+  }
+
+  /** Clear a fetched note file copy off the relay. */
+  dropNoteFile(c) { this.#conn.request({ t: 'blob-del', id: c.id }).catch(() => {}); }
 
   // ---------- shared notes in chats (docs/SHARED-NOTES.md) ----------
 

@@ -6,9 +6,9 @@
 //     files: [{ id, name, type, size, n, key, thumb?, ts }], ttl?, expiresAt?, createdAt, updatedAt, pinned? }
 // A note's body and a reply use the same formatting markers as messages (core/format.js).
 //
-// Files kept with a note never leave the device either. Their chunks are sealed under the file's own key
-// (core/files.js) and kept in the 'files' store under `note:<note id>:<file id>:<chunk>`. In a backup a
-// note's files become name-only entries (`gone: true`), the same as files in chats.
+// Files kept with a note are sealed under the file's own key (core/files.js) and kept in the 'files' store
+// under `note:<note id>:<file id>:<chunk>`. They go to our other linked devices as encrypted copies
+// (docs/SYNC.md, O7). In a backup a note's files become name-only entries (`gone: true`), as in chats.
 //
 // A note or list can disappear on its own: `ttl` seconds from when the timer was set, at `expiresAt`.
 //
@@ -214,11 +214,13 @@ export class Notes {
   removeReply(...a) { return this.#locked(() => this._removeReply(...a)); }
   applyRemote(...a) { return this.#locked(() => this._applyRemote(...a)); }
   applyShared(...a) { return this.#locked(() => this._applyShared(...a)); }
+  receiveFile(...a) { return this._receiveFile(...a); }   // fetches unlocked, then saves under the lock
   hide(...a) { return this.#locked(() => this._hide(...a)); }
 
   /** Our identity key (base64url): the author of shared notes and replies made here. */
   me = '';
   #hidden = new Set();
+  #receiving = new Set();
 
   constructor(store, onChange, now = () => Date.now()) { this.#store = store; this.#onChange = onChange || (() => {}); this.#now = now; }
 
@@ -282,6 +284,57 @@ export class Notes {
       await this.#store.tx([{ store: 'files', prefix: `${NOTE_PREFIX}${id}:${fid}:`, del: true }]).catch(() => {});
       throw e;
     }
+  }
+
+  /**
+   * A file of one of our private notes, sent by another of our devices (docs/SYNC.md, O7). `meta` is
+   * { id, name, type, size, thumb?, ts }; `chunk(i)` resolves to plaintext chunk i, or null when the copy
+   * is gone. It is sealed again here under a key of this device's own. Returns true once it is kept.
+   */
+  async _receiveFile(noteId, meta, chunk) {
+    const have = this.#all.get(noteId);
+    if (!have || have.chat) return false;
+    const old = have.files.find((x) => x.id === meta.id);
+    if (old && !old.gone) return true;                  // already here
+    if (!old && have.files.length >= L.files) return false;
+    const size = meta.size, count = F.chunkCount(size);
+    const { key } = F.newCopy();
+    const fid = meta.id, busy = `${noteId}:${fid}`;
+    if (this.#receiving.has(busy)) return false;   // already coming from another device
+    this.#receiving.add(busy);
+    try {
+      for (let i = 0; i < count; i++) {
+        const plain = await chunk(i);
+        if (!plain) throw new Error('This file is no longer on the relay. Ask for it again from your other device.');
+        await this.#store.putRaw('files', chunkKey(noteId, fid, i), F.sealChunk(key, fid, i, count, plain));
+      }
+      const rec = { id: fid, name: F.safeName(meta.name), type: F.safeType(meta.type), size, n: count, key, ts: Number.isFinite(meta.ts) ? meta.ts : this.#now() };
+      if (meta.thumb instanceof Uint8Array && meta.thumb.length && meta.thumb.length <= F.MAX_THUMB) rec.thumb = meta.thumb;
+      const saved = await this.#locked(async () => {
+        const n = this.#all.get(noteId);
+        if (!n) return false;   // deleted meanwhile
+        const next = structuredClone(n);
+        const at = next.files.findIndex((x) => x.id === fid);
+        if (at >= 0 && !next.files[at].gone) return true;
+        if (at >= 0) next.files[at] = rec; else if (next.files.length < L.files) next.files.push(rec); else return false;
+        const clean = pickNote(next);   // updatedAt stays: receiving a file is not an edit
+        await this.#store.put('kv', NOTE_PREFIX + clean.id, clean);
+        this.#all.set(clean.id, clean);
+        this.#onChange(clean, undefined, true);
+        return 'new';
+      });
+      if (saved === false) await this.#store.tx([{ store: 'files', prefix: `${NOTE_PREFIX}${noteId}:${fid}:`, del: true }]).catch(() => {});
+      return !!saved;
+    } catch (e) {
+      await this.#store.tx([{ store: 'files', prefix: `${NOTE_PREFIX}${noteId}:${fid}:`, del: true }]).catch(() => {});
+      throw e;
+    } finally { this.#receiving.delete(busy); }
+  }
+
+  /** Whether a private note's file is kept on this device. */
+  hasFile(noteId, fileId) {
+    const n = this.#all.get(noteId);
+    return !!n && !n.chat && n.files.some((x) => x.id === fileId && !x.gone);
   }
 
   /** The decrypted bytes of a file kept with a note. */
@@ -418,8 +471,8 @@ export class Notes {
   }
 
   /**
-   * A change made on another of our devices (docs/SYNC.md). The later edit wins per note. Files stay
-   * on the device that holds them: here they show as "Not on this device" unless we already have them.
+   * A change made on another of our devices (docs/SYNC.md). The later edit wins per note. Files come
+   * separately (`nfile`, _receiveFile); until then they show here as not on this device yet.
    */
   async _applyRemote(note, removedId) {
     if (removedId) { if (this.#all.has(removedId) && !this.#all.get(removedId).chat) await this._remove(removedId, true); return; }
@@ -431,8 +484,11 @@ export class Notes {
     if (n.expiresAt && n.expiresAt <= this.#now()) return;
     const local = new Map((mine?.files || []).map((f) => [f.id, f]));
     n.files = n.files.map((f) => local.get(f.id) || { ...f, gone: true });
+    const kept = new Set(n.files.map((f) => f.id));
+    const dropped = (mine?.files || []).filter((f) => !kept.has(f.id));   // removed on the other device
     const clean = pickNote(n);
     await this.#store.put('kv', NOTE_PREFIX + clean.id, clean);
+    if (dropped.length) await this.#store.tx(dropped.map((f) => ({ store: 'files', prefix: `${NOTE_PREFIX}${clean.id}:${f.id}:`, del: true }))).catch(() => {});
     this.#all.set(clean.id, clean);
     this.#onChange(clean, undefined, true);
     await this._sweep();

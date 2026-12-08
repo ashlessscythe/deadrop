@@ -63,6 +63,12 @@ device of each contact. Senders seal a message once per recipient device and onc
   receive that changes it; the other device keeps it if its `rev` is not older and the admin matches. Deleting a
   group deletes it on our other devices too.
 - O6. `prefs` carries Send read receipts and the theme (a Pro theme only applies where Pro is on).
+- O7. Files kept with private notes: when one is added, the device uploads one encrypted copy (fresh key and blob
+  id) into each of our other devices' mailboxes, then sends that device `nfile` { note, f (name, type, size,
+  thumb), c (blob id, key, chunk count) }. The device fetches it, seals it again under its own key, keeps it with
+  the note (not an edit: `updatedAt` stays) and clears the copy with `blob-del`. A file that is still missing
+  (older files, a new device, a copy past 7 days) shows "Get it": `nfile-want` { note, f } goes to our devices
+  and any that holds the file sends it the same way. Removing a file on one device removes its chunks on the others.
 
 ## Files (F)
 - F1. A file goes to each person once, into the mailbox of the session we paired with. When they have more than

@@ -213,6 +213,19 @@ function showMain() {
     if ([...THEMES, ...PRO_THEMES].some(([t]) => t === id) && (!isProTheme(id) || isPro())) applyTheme(id);
   });
   M.addEventListener('note-sync', (e) => N?.applyRemote(e.detail.note, e.detail.removed).catch(() => {}));   // from another of our devices
+  // A note's file from another of our devices, or a request for one we have.
+  M.addEventListener('note-file', (e) => {
+    const { note, f, c } = e.detail;
+    notesReady.then(() => N.receiveFile(note, f, (i) => M.noteFileChunk(c, i))).catch(() => {}).finally(() => M.dropNoteFile(c));
+  });
+  M.addEventListener('note-file-want', (e) => {
+    const { note, f, did } = e.detail;
+    notesReady.then(async () => {
+      if (!N.hasFile(note, f)) return;
+      const rec = N.get(note).files.find((x) => x.id === f);
+      await M.sendNoteFile(note, rec, await N.readFile(note, f), did);
+    }).catch(() => {});
+  });
 
   M.addEventListener('connection', renderConnection);
   M.addEventListener('contacts', (e) => {
@@ -891,10 +904,17 @@ function renderNotes(fresh = false) {
   const n = N.get(ui.notes);
   const cid = n.chat ? M.cidOfChat(n.chat) : null;
   const back = cid ? () => openChat(cid) : () => openNotes();
-  const v = notesUi.noteView(N, ui.notes, { fresh, onBack: back, shared: n.chat ? sharedOpts(n, cid, back) : null });
+  const v = notesUi.noteView(N, ui.notes, { fresh, onBack: back, shared: n.chat ? sharedOpts(n, cid, back) : null, files: n.chat ? null : noteFileSync });
   ui.notesView = { id: ui.notes, ...v };
   chat.replaceChildren(...v.els);
 }
+
+/** Files of private notes travel to our other linked devices (docs/SYNC.md, O7). */
+const noteFileSync = {
+  added: (id, f) => { if (M.hasLinkedDevices) N.readFile(id, f.id).then((b) => M.sendNoteFile(id, f, b)).catch(() => {}); },
+  canGet: () => !!M?.hasLinkedDevices,
+  get: async (id, fid) => { await M.askNoteFile(id, fid); toast('Asked your other devices. It comes over the next time one of them is open.', 5000); },
+};
 
 /** What the note view needs for a note shared in a chat. */
 function sharedOpts(n, cid, back) {
