@@ -1,0 +1,77 @@
+// node test/files.test.mjs
+import assert from 'node:assert/strict';
+import * as F from '../public/core/files.js';
+import { randomBytes, equal, concat } from '../public/core/bytes.js';
+
+let n = 0;
+const test = (name, fn) => { fn(); n++; console.log('ok  ' + name); };
+const MiB = 1024 * 1024;
+const big = (len) => { const out = new Uint8Array(len); for (let o = 0; o < len; o += 65536) crypto.getRandomValues(out.subarray(o, Math.min(len, o + 65536))); return out; };
+
+function seal(bytes) {
+  const copy = F.newCopy(), count = F.chunkCount(bytes.length);
+  return { ...copy, n: count, chunks: Array.from({ length: count }, (_, i) => F.sealChunk(copy.key, copy.id, i, count, F.plainChunk(bytes, i))) };
+}
+function open(f, size) {
+  return concat(...f.chunks.map((c, i) => F.openChunk(f.key, f.id, i, f.n, c))).subarray(0, size);
+}
+
+test('padding hides the exact size', () => {
+  assert.equal(F.paddedSize(1), 64 * 1024);
+  assert.equal(F.paddedSize(64 * 1024), 64 * 1024);
+  assert.equal(F.paddedSize(64 * 1024 + 1), 128 * 1024);
+  assert.equal(F.paddedSize(MiB), MiB);
+  assert.equal(F.paddedSize(MiB + 1), 2 * MiB);
+  assert.equal(F.chunkCount(1), 1);
+  assert.equal(F.chunkCount(MiB + 1), 2);
+  assert.equal(F.chunkCount(F.MAX_FILE), 50);
+  assert.equal(seal(randomBytes(10)).chunks[0].length, seal(big(60000)).chunks[0].length);
+});
+
+test('round trip for sizes around every boundary', () => {
+  for (const size of [1, 65535, 65536, 65537, MiB - 1, MiB, MiB + 1, 2 * MiB + 12345]) {
+    const bytes = big(size);
+    assert.ok(equal(open(seal(bytes), size), bytes), 'size ' + size);
+  }
+});
+
+test('tampered, reordered, cross-file and shortened chunks are all refused', () => {
+  const bytes = big(2 * MiB + 5);
+  const f = seal(bytes), g = seal(bytes);
+  assert.equal(f.n, 3);
+  const bad = f.chunks[0].slice(); bad[100] ^= 1;
+  assert.throws(() => F.openChunk(f.key, f.id, 0, f.n, bad));
+  assert.throws(() => F.openChunk(f.key, f.id, 0, f.n, f.chunks[1]), 'chunk in the wrong place');
+  assert.throws(() => F.openChunk(f.key, f.id, 0, f.n, g.chunks[0]), 'chunk from another copy');
+  assert.throws(() => F.openChunk(f.key, g.id, 0, f.n, f.chunks[0]), 'another blob id');
+  assert.throws(() => F.openChunk(f.key, f.id, 0, 2, f.chunks[0]), 'a file claimed to be shorter than it is');
+  assert.ok(!equal(f.chunks[0], g.chunks[0]), 'each copy is encrypted under its own key');
+});
+
+test('file descriptions from a peer are checked', () => {
+  const ok = { id: 'A'.repeat(22), key: randomBytes(32), size: 3 * MiB, n: 3, name: 'holiday.jpg', type: 'image/jpeg', thumb: randomBytes(100) };
+  assert.deepEqual(Object.keys(F.parseMeta(ok)).sort(), ['id', 'key', 'n', 'name', 'size', 'thumb', 'type']);
+  for (const patch of [{ id: 'short' }, { key: randomBytes(31) }, { key: 'x'.repeat(32) }, { size: 0 }, { size: F.MAX_FILE + 1 }, { size: 1.5 }, { n: 4 }, { n: 2 },
+    { thumb: big(F.MAX_THUMB + 1) }, { thumb: 'abc' }]) {
+    assert.equal(F.parseMeta({ ...ok, ...patch }), null, JSON.stringify(Object.keys(patch)));
+  }
+  assert.equal(F.parseMeta(null), null);
+  assert.equal(F.parseMeta('file'), null);
+  assert.equal(F.parseMeta({ ...ok, type: 'text/html; charset=x' }).type, 'application/octet-stream');
+  assert.equal(F.parseMeta({ ...ok, type: 42 }).type, 'application/octet-stream');
+  assert.equal(F.parseMeta({ ...ok, name: '../../etc/passwd' }).name, '_.._etc_passwd');
+});
+
+test('file names are made safe', () => {
+  assert.equal(F.safeName('a/b\\c:d.txt'), 'a_b_c_d.txt');
+  assert.equal(F.safeName('.htaccess'), 'htaccess');
+  assert.equal(F.safeName('evil‮gpj.exe'), 'evilgpj.exe');
+  assert.equal(F.safeName('line\nbreak\u0000.txt'), 'linebreak.txt');
+  assert.equal(F.safeName(''), 'file');
+  assert.equal(F.safeName(undefined), 'file');
+  const long = F.safeName('x'.repeat(300) + '.pdf');
+  assert.equal(long.length, F.MAX_FILE_NAME);
+  assert.ok(long.endsWith('.pdf'));
+});
+
+console.log(`\n${n} tests passed`);

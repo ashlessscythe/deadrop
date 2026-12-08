@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadrop privacy policy</title>
+<meta name="description" content="What Deadrop collects (almost nothing) and what the relay keeps.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<main>
+<a class="brand" href="/">&gt; DEADROP</a>
+<h1>Privacy policy</h1>
+<p class="muted">Effective December 1, 2026. Applies to the Deadrop apps for iPhone, iPad, Mac and Android and to the website at deadrop.tonysapps.info.</p>
+
+<div class="card"><p><strong>In short:</strong> Deadrop has no accounts and asks for no phone number or email. Messages and files are end-to-end encrypted on your device, so we cannot read them unless you choose to include some in an abuse report. We do not sell data, show ads, or use analytics or tracking.</p></div>
+
+<h2>Who we are</h2>
+<p>Deadrop is made by an independent developer at tonysapps.info ("we"). Questions about this policy: <a href="mailto:deadrop@notice.tonysapps.info">deadrop@notice.tonysapps.info</a>.</p>
+
+<h2>What stays on your device</h2>
+<p>Your name, your keys, your contacts and every chat are stored only on your device, encrypted under a key protected by your passphrase. We never receive them. If you delete the app or choose "Erase everything", they are gone, and we cannot restore them.</p>
+<p>The name you choose is sent only to the people you connect with, inside encrypted messages.</p>
+
+<h2>What the relay keeps</h2>
+<p>To deliver messages while a phone is offline, Deadrop runs a relay. Each device has a mailbox on the relay, addressed by a random number that is not linked to any name, phone number or email. For each mailbox the relay keeps:</p>
+<ul>
+<li>A hash of the device's access token, and the tokens it issued to its contacts so they can deliver to it.</li>
+<li>Messages and files waiting to be picked up. They are encrypted on the sender's device, so the relay sees only their padded size and date. A message is deleted as soon as the device confirms it arrived, or after 30 days. A file is deleted once fetched, or after 7 days.</li>
+<li>A message counter and the day (not the time) the mailbox was last used.</li>
+<li>If you turn on alerts, a push address for your device (see below).</li>
+</ul>
+<p>A mailbox that is unused for 180 days is erased. "Erase everything" in Settings empties it straight away. The storage the relay runs on can be rolled back for up to 30 days, so deleted encrypted messages may remain recoverable by the operator for that long; they stay unreadable, because your device has already moved past the keys that could open them.</p>
+<p>The relay does not record IP addresses, does not write logs, and never learns who is in a group or who talks to whom by name.</p>
+
+<h2>Alerts</h2>
+<p>Alerts are off until you turn them on. In the apps they are delivered by Google Firebase Cloud Messaging, and on Apple devices also by Apple's push service. These services receive a device push token and app details such as the device model, operating-system version, language and time zone, and they see that an alert was sent and when. The alert itself only says "New message": it never contains who it is from or what it says. Turning alerts off removes the push address from the relay.</p>
+
+<h2>Camera, photos and Face ID</h2>
+<ul>
+<li>The camera is used only to scan a contact's QR code. The image is read on the device and never sent anywhere.</li>
+<li>Photos you send are redrawn before sending, which removes location and camera details, unless you choose "Send the original". They are encrypted like any message.</li>
+<li>Face ID, Touch ID and fingerprint unlock are handled by your device's operating system. Deadrop never receives biometric data.</li>
+</ul>
+
+<h2>Abuse reports</h2>
+<p>If you report a contact (their name at the top of a chat, then Report…), the app sends us what you choose: the reason, any details you write, the reported person's chosen name, their public key and mailbox address, and, if you leave that switch on, the readable text and file names of the last 20 messages in that chat, with dates rounded to the day. Nothing that identifies you is sent. Reports go to our relay over an encrypted connection, are read only by us to deal with abuse, and are deleted after 90 days. As a result of a report we may erase the reported person's mailbox, which stops them using Deadrop with that identity.</p>
+
+<h2>Hosting</h2>
+<p>The relay and website run on Cloudflare. Like any host, Cloudflare handles the IP address, timing and size of each connection in order to carry it. See <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">Cloudflare's privacy policy</a>. If you need to hide your IP address, use a VPN or Tor.</p>
+
+<h2>Deadrop Pro (website only)</h2>
+<p>On the website you can buy Deadrop Pro, which adds extra looks. Payment is handled by Polar, which receives what you enter at checkout under <a href="https://polar.sh/legal/privacy" rel="noopener noreferrer">its own privacy policy</a>. With a Pro key, the website checks the key with our Pro server about once a day; that check sends the key and nothing else. Pro is not offered in the apps.</p>
+
+<h2>What we do not do</h2>
+<ul>
+<li>No advertising, analytics, crash reporting or tracking of any kind.</li>
+<li>No selling or sharing of data with data brokers.</li>
+<li>No access to your contacts list, location or microphone.</li>
+</ul>
+
+<h2>Requests from authorities</h2>
+<p>We can only hand over what the relay holds, as listed above, including any abuse reports. Apart from what people include in a report, we cannot provide message content, names, contact lists or IP addresses, because we do not have them.</p>
+
+<h2>Children</h2>
+<p>Deadrop is not directed at children under 13, and we do not knowingly collect information from anyone, of any age.</p>
+
+<h2>Your rights</h2>
+<p>Because nothing we hold is linked to you, there is no profile to access, correct or export. You can delete everything at any time with "Erase everything" in Settings, which wipes the device and empties your mailbox on the relay. For any other request, write to <a href="mailto:deadrop@notice.tonysapps.info">deadrop@notice.tonysapps.info</a>.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be posted here with a new effective date.</p>
+
+<footer><a href="/support/">Support</a> · <a href="/">Open Deadrop</a></footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "144931120705",
+    "project_id": "deadrop-81ce5",
+    "storage_bucket": "deadrop-81ce5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:144931120705:android:21e6c5fcff8e18338988c0",
+        "android_client_info": {
+          "package_name": "info.tonysapps.deadrop"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBbgEehrqTB9-vvzXOJs8wN21WAzn3VIBM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

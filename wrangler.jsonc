@@ -1,0 +1,31 @@
+{
+  // PWA (public/) plus the blind relay (src/relay.js, one Durable Object per mailbox).
+  // Deploy: npx wrangler deploy
+  "name": "deadrop",
+  "main": "src/relay.js",
+  "compatibility_date": "2026-10-31",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/relay/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "MAILBOX", "class_name": "Mailbox" }, { "name": "PUSH_CONFIG", "class_name": "PushConfig" }, { "name": "REPORTS", "class_name": "Reports" }] },
+  // Short "reports waiting" emails to the operator (src/reports.js). Sender domain: notice.tonysapps.info, onboarded to Email Sending.
+  "send_email": [{ "name": "REPORT_EMAIL" }],
+  // Rate limits (src/relay.js, src/reports.js). Per Cloudflare location, approximate; period is 10 or 60 seconds.
+  // namespace_id must be unique in the Cloudflare account (other workers there must not reuse 2101-2104).
+  "ratelimits": [
+    // Messages from one sender (send token): 2 a second sustained is far beyond typing speed, receipts included.
+    { "name": "SENDER_LIMIT", "namespace_id": "2101", "simple": { "limit": 120, "period": 60 } },
+    // Per mailbox: messages into it, invite lookups, and WebSocket (re)connects, each counted separately.
+    { "name": "MAILBOX_LIMIT", "namespace_id": "2102", "simple": { "limit": 300, "period": 60 } },
+    // File chunks (1 MB each): uploads per sender, downloads per mailbox. 200 is four 50 MB files a minute.
+    { "name": "FILE_LIMIT", "namespace_id": "2103", "simple": { "limit": 200, "period": 60 } },
+    // Abuse reports: about any one person, and in all.
+    { "name": "REPORT_LIMIT", "namespace_id": "2104", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Mailbox"] }, { "tag": "v2", "new_sqlite_classes": ["PushConfig"] }, { "tag": "v3", "new_sqlite_classes": ["Reports"] }],
+  // The relay keeps no request logs.
+  "observability": { "enabled": false }
+}

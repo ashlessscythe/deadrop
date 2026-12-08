@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["LJU4593RX3.info.tonysapps.deadrop"],
+        "components": [{ "/": "/", "#": "i=*", "comment": "Invite links open the Deadrop app when it is installed" }]
+      }
+    ]
+  }
+}

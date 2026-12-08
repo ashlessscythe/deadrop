@@ -1,0 +1,16 @@
+{
+  "name": "deadrop-vendor",
+  "private": true,
+  "type": "module",
+  "description": "Pinned sources for public/vendor/*.js. Run: npm ci && npm run build",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "esbuild": "0.28.2",
+    "jsqr": "1.4.0",
+    "qrcode-generator": "2.0.4"
+  }
+}
