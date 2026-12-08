@@ -18,9 +18,9 @@ on:
         type: boolean
         default: true
       mac:
-        description: Include the Mac app (App Store Connect, macOS)
+        description: Include the Mac app (App Store Connect, macOS). Paused by default to save macOS runner minutes.
         type: boolean
-        default: true
+        default: false
       android:
         description: Include Android (on hold until there is a test device)
         type: boolean
@@ -129,7 +129,8 @@ jobs:
             -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40; test ${PIPESTATUS[0]} -eq 0
 
   mac:
-    if: ${{ github.event_name == 'pull_request' || inputs.mac }}
+    # Paused on pull requests (macOS runner minutes); tick "mac" on a manual run to build it.
+    if: ${{ inputs.mac }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
