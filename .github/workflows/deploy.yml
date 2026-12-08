@@ -1,6 +1,5 @@
 name: Deploy relay
 # Deploys the Worker `deadrop` (relay + web app in public/) to Cloudflare after CI passes on main.
-# Runs only when the repository variable DEPLOY_RELAY is "true" (Settings, Secrets and variables, Actions, Variables).
 # Secrets: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit), CLOUDFLARE_ACCOUNT_ID.
 on:
   push:
@@ -12,7 +11,6 @@ permissions:
   contents: read
 jobs:
   ci:
-    if: ${{ vars.DEPLOY_RELAY == 'true' }}
     uses: ./.github/workflows/ci.yml
   deploy:
     needs: ci
