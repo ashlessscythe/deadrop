@@ -189,7 +189,7 @@ jobs:
             codesign -dvv "$APP" 2>&1 | grep -E 'Authority|Identifier|TeamIdentifier' || true
             codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
             security cms -D -i "$APP/Contents/embedded.provisionprofile" 2>/dev/null | plutil -extract Entitlements xml1 -o - - || echo "no embedded.provisionprofile"
-            plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Version|SupportedPlatforms)|LSApplicationCategoryType|LSMinimumSystemVersion|UIDeviceFamily|LSRequiresIPhoneOS'
+            plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundle(Identifier|Name|DisplayName|ShortVersionString|Version|SupportedPlatforms)|LSApplicationCategoryType|LSMinimumSystemVersion|UIDeviceFamily|LSRequiresIPhoneOS'
             ls "$APP/Contents/Frameworks" || true
             for f in "$APP"/Contents/Frameworks/*.framework; do codesign -dvv "$f" 2>&1 | grep -E '^Authority' | head -n 1 | sed "s#^#$(basename "$f"): #"; done
             codesign --verify --deep --strict "$APP" && echo "codesign verify: ok"
