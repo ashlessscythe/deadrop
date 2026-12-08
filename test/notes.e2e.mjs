@@ -18,6 +18,9 @@ await p.fill('#name', 'Alice'); await p.fill('#pass1', 'device passphrase'); awa
 await p.click('button[type=submit]');
 await p.waitForSelector('.shell');
 
+// The Notes & lists row is there from the start, with an empty line; later it counts, never shows titles.
+assert.equal(await p.locator('.notes-row .contact-preview').innerText(), 'Empty. Drop your first note here.');
+
 // The top + offers contacts, groups (once there is someone), notes and lists.
 await p.click('.bar .icon-btn[aria-label^="New chat"]');
 const labels = await p.locator('dialog.sheet .action').allTextContents();
@@ -145,8 +148,8 @@ await p.click('.bar .icon-btn[aria-label="Settings"]');
 await p.locator('label.toggle:has-text("Morphing preview text") input').check();
 await p.click('dialog.sheet .sheet-head .icon-btn');
 await p.waitForSelector('.notes-row .contact-preview .morph-real');
-assert.equal(await p.locator('.notes-row .contact-preview .morph-real').textContent(), 'Groceries');
-await p.waitForFunction(() => document.querySelector('.notes-row .morph-glyphs')?.textContent === 'Groceries');
+assert.equal(await p.locator('.notes-row .contact-preview .morph-real').textContent(), '1 list');
+await p.waitForFunction(() => document.querySelector('.notes-row .morph-glyphs')?.textContent === '1 list');
 step('matrix preview text');
 
 await browser.close();

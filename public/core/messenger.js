@@ -533,6 +533,63 @@ export class Messenger extends EventTarget {
     }
   }
 
+  /**
+   * Send a shared note's file to the people in its chat (docs/SHARED-NOTES.md, N10): one encrypted copy per
+   * device of each person whose app has shared notes, in that device's mailbox, then `snfile` with the key
+   * over that session. `onlyIk` limits it to one person (they asked for it). Our own devices get it as `nfile`.
+   */
+  async sendSharedNoteFile(cid, noteId, file, bytes, onlyIk) {
+    const conv = this.#conv(cid);
+    if (!conv || !ID_RE.test(noteId) || !ID_RE.test(file?.id) || !(bytes instanceof Uint8Array) || !bytes.length) return;
+    const n = F.chunkCount(bytes.length);
+    const meta = { id: file.id, name: F.safeName(file.name), type: F.safeType(file.type), size: bytes.length, ts: file.ts };
+    if (file.thumb instanceof Uint8Array && file.thumb.length && file.thumb.length <= F.MAX_THUMB) meta.thumb = file.thumb;
+    const people = conv.gid ? (G.canPost(conv) ? this.#reach(conv) : []) : [conv];
+    for (const c of people.filter((x) => x.sn === 1 && (!onlyIk || b64u(x.ik) === onlyIk))) {
+      for (const sess of this.#sessions(c)) {
+        const copy = F.newCopy();
+        let ok = true;
+        for (let i = 0; i < n && ok; i++) {
+          const { status } = await blobPut(sess.peer.relay, sess.peer.sid, sess.peer.tok, copy.id, i, F.sealChunk(copy.key, copy.id, i, n, F.plainChunk(bytes, i)));
+          ok = status === 201;
+        }
+        if (!ok) continue;   // they can ask for it later ("Get it")
+        const payload = { t: 'snfile', note: noteId, f: meta, c: { id: copy.id, key: copy.key, n } };
+        if (conv.gid) payload.g = conv.gid;
+        await this.#locked(() => (this.#sessions(c).includes(sess) ? this.#sendTo(c, sess, payload) : null)).catch(() => {});
+      }
+    }
+    if (!onlyIk) await this.sendNoteFile(noteId, file, bytes);
+  }
+
+  /** Ask the chat (and our other devices) for a shared note's file that is not on this device. */
+  askSharedNoteFile(cid, noteId, fileId) {
+    return this.#locked(async () => {
+      const conv = this.#conv(cid);
+      const body = { t: 'snfile-want', note: noteId, f: fileId };
+      await this.#syncOut({ t: 'nfile-want', note: noteId, f: fileId });
+      if (!conv) return;
+      if (!conv.gid) { if (conv.sn === 1 && conv.ratchet) await this.#send(conv, body); return; }
+      if (!G.canPost(conv)) return;
+      const fan = this.#fanOps(this.#reach(conv).filter((c) => c.sn === 1), { ...body, g: conv.gid });
+      if (!fan.length) return;
+      await this.#store.tx(fan);
+      this.#flush();
+    });
+  }
+
+  /** A note file copy or a request for one, from someone in a chat. Caller holds the lock. */
+  #noteFileIn(cid, from, p) {
+    if (p.t === 'snfile-want') {
+      if (ID_RE.test(p.note) && ID_RE.test(p.f)) this.#emit('note-file-want', { note: p.note, f: p.f, cid, ik: from });
+      return;
+    }
+    if (ID_RE.test(p.note) && ID_RE.test(p.f?.id) && ID_RE.test(p.c?.id) && p.c.key instanceof Uint8Array && p.c.key.length === 32
+      && Number.isInteger(p.f.size) && p.f.size > 0 && p.f.size <= F.MAX_FILE && p.c.n === F.chunkCount(p.f.size)) {
+      this.#emit('note-file', { note: p.note, f: p.f, c: { id: p.c.id, key: p.c.key, n: p.c.n }, chat: this.chatOf(cid) });
+    }
+  }
+
   /** Ask our other devices for a note's file that is not on this device. Whichever has it sends it. */
   askNoteFile(noteId, fileId) {
     if (!this.hasLinkedDevices) return Promise.resolve();
@@ -1566,6 +1623,11 @@ export class Messenger extends EventTarget {
         await this.#store.tx([save]);
         this.#emit('shared-note', { cid, chat: { c: b64u(contact.ik) }, from: b64u(contact.ik), n: p.n, del: p.del });
         return;
+      case 'snfile':      // a shared note's file, or a request for one (docs/SHARED-NOTES.md, N10)
+      case 'snfile-want':
+        await this.#store.tx([save]);
+        this.#noteFileIn(cid, b64u(contact.ik), p);
+        return;
       case 'dev-req':     // one of their devices asks for an invite for another of their devices (docs/SYNC.md)
         await this.#store.tx([save]);
         return this.#offerDeviceInvite(contact, session, p);
@@ -1832,6 +1894,12 @@ export class Messenger extends EventTarget {
       case 'snote': {   // a shared note in this group (docs/SHARED-NOTES.md)
         await this.#store.tx([save]);
         this.#emit('shared-note', { cid, chat: { g: group.gid }, from, admin: group.admin, n: p.n, del: p.del });
+        return;
+      }
+      case 'snfile':
+      case 'snfile-want': {
+        await this.#store.tx([save]);
+        if (group.members.some((m) => m.ik === from)) this.#noteFileIn(cid, from, p);
         return;
       }
       case 'g-leave': {

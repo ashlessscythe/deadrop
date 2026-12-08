@@ -120,13 +120,43 @@ await A.remove(g.id, false, true);
 assert.equal(outA.at(-1).info.everyone, true);
 console.log('ok  group: the creator or the admin deletes for everyone');
 
-// Files are not offered in shared notes, and a note too big for one message is refused.
+// Files in shared notes (N10): names travel, bytes come as each person's own copy, removal sticks.
 const n2 = await A.create('note', { chat: { c: bob } });
-await assert.rejects(A.addFile(n2.id, { bytes: new Uint8Array(5), name: 'x.txt', type: 'text/plain' }), /files/i);
+await B.applyShared({ chat: { c: alice }, from: alice, n: outA.at(-1).n });
+clock += 10;
+const withFile = await A.addFile(n2.id, { bytes: new TextEncoder().encode('hello file'), name: 'x.txt', type: 'text/plain' });
+const fa = withFile.files[0];
+const wire = outA.at(-1).n;
+assert.equal(wire.files.length, 1);
+assert.equal(wire.files[0].key, undefined, 'no key on the wire');
+await B.applyShared({ chat: { c: alice }, from: alice, n: wire });
+assert.equal(B.get(n2.id).files[0].gone, true, 'named, not here yet');
+const bytesA = await A.readFile(n2.id, fa.id);
+const chunk = (i) => (i === 0 ? (() => { const out = new Uint8Array(64 * 1024); out.set(bytesA); return out; })() : null);
+assert.equal(await B.receiveFile(n2.id, { id: fa.id, name: 'x.txt', type: 'text/plain', size: bytesA.length, ts: fa.ts }, chunk, { c: carol }), false, 'not from another chat');
+assert.equal(await B.receiveFile(n2.id, { id: fa.id, name: 'x.txt', type: 'text/plain', size: bytesA.length, ts: fa.ts }, chunk, { c: alice }), true);
+assert.equal(new TextDecoder().decode(await B.readFile(n2.id, fa.id)), 'hello file');
+// Bob adds one too while Alice's next change crosses: both files stay.
+clock += 10;
+await B.addFile(n2.id, { bytes: new Uint8Array([1, 2, 3]), name: 'y.bin', type: 'application/octet-stream' });
+await A.edit(n2.id, { body: 'see files' });
+await A.applyShared({ chat: { c: bob }, from: bob, n: outB.at(-1).n });
+await B.applyShared({ chat: { c: alice }, from: alice, n: outA.at(-1).n });
+assert.deepEqual(A.get(n2.id).files.map((f) => f.name), ['x.txt', 'y.bin']);
+assert.deepEqual(B.get(n2.id).files.map((f) => [f.name, !!f.gone]), [['x.txt', false], ['y.bin', false]]);
+// Alice removes x.txt: gone for Bob too, chunks and all.
+clock += 10;
+await A.removeFile(n2.id, fa.id);
+await B.applyShared({ chat: { c: alice }, from: alice, n: outA.at(-1).n });
+assert.deepEqual(B.get(n2.id).files.map((f) => f.name), ['y.bin']);
+await assert.rejects(B.readFile(n2.id, fa.id), /not on this device/);
+console.log('ok  files in shared notes: names travel, copies land in the right chat, merge and removal');
+
+// A note too big for one message is refused.
 const l2 = await A.create('list', { chat: { c: bob } });
 await assert.rejects((async () => { for (let i = 0; i < 60; i++) await A.addItem(l2.id, 'y'.repeat(1000)); })(), /too long/);
 assert.ok(A.get(l2.id).items.length > 40, 'it fills up to the cap');
-console.log('ok  no files, and a size cap of ' + SHARED_MAX + ' bytes');
+console.log('ok  a size cap of ' + SHARED_MAX + ' bytes');
 
 // A timer set by one side applies on the other; the sweep removes it without sending anything.
 const t = await A.create('note', { title: 'soon', chat: { c: bob } });

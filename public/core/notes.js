@@ -16,7 +16,7 @@
 // in that chat can read and change it (docs/SHARED-NOTES.md). It also carries what is needed to merge two
 // copies changed at the same time: `by` (who made it), `at` (when the title `t`, body `b`, item order `o`
 // and timer `x` last changed), `at` on each item and reply, `by` on each reply, and `gone` (deleted items and
-// replies). Shared notes hold no files. Only the person who made one, or a group's admin, deletes it for
+// replies, and removed files). Files travel as names; each person gets the bytes as their own copy. Only the person who made one, or a group's admin, deletes it for
 // everyone; anyone can remove it from their own devices (`hidden`).
 
 import { b64u, randomBytes, pack } from './bytes.js';
@@ -72,7 +72,6 @@ export function pickNote(v) {
   const files = v.files ?? [];
   if (!Array.isArray(files) || files.length > L.files) bad('files');
   n.files = files.map(pickFile);
-  if (n.chat && n.files.length) bad('files');
   const items = v.items ?? [];
   if (!Array.isArray(items) || items.length > L.items) bad('items');
   for (const it of items) {
@@ -106,6 +105,8 @@ export const chatKey = (chat) => (chat?.g ? 'g:' + chat.g : chat?.c ? 'c:' + cha
 export function wireNote(v) {
   const n = pickNote(v);
   delete n.pinned;
+  // Files travel as names only: each person gets the bytes as their own copy (snfile, N10).
+  n.files = n.files.map(({ id, name, type, size, ts }) => ({ id, name, type, size, ts, gone: true }));
   return n;
 }
 
@@ -148,6 +149,12 @@ export function mergeShared(a, b) {
     replies.push(mine ? { ...w, by: mine.by } : { ...w });   // nobody can take over a reply
   }
   out.replies = replies.sort((p, q) => p.ts - q.ts || (p.id < q.id ? -1 : 1)).slice(-L.replies);
+
+  // Files: kept from both (a copy held here wins over a name), removed by a later deletion.
+  const fa = new Map(a.files.map((f) => [f.id, f]));
+  const files = [...a.files];
+  for (const f of b.files) if (!fa.has(f.id)) files.push(f);
+  out.files = files.filter((f) => !(gone.has(f.id) && gone.get(f.id) >= f.ts)).sort((p, q) => p.ts - q.ts).slice(0, L.files);
   out.updatedAt = Math.max(a.updatedAt, b.updatedAt);
   return out;
 }
@@ -263,7 +270,6 @@ export class Notes {
   /** Keep a file with a note. `file` is { bytes, name, type, thumb? } as prepared by ui/files.js. */
   async _addFile(id, file, onProgress) {
     const n = this.#need(id);
-    if (n.chat) throw new Error('Shared notes cannot hold files yet. Send the file in the chat instead.');
     const bytes = file.bytes;
     if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error('That file is empty.');
     if (bytes.length > F.MAX_FILE) throw new Error(`Files can be up to ${F.sizeLabel(F.MAX_FILE)}.`);
@@ -276,7 +282,7 @@ export class Notes {
         onProgress?.(i + 1, count);
       }
       const now = this.#need(id);   // it may have changed while the chunks were written
-      const meta = { id: fid, name: F.safeName(file.name), type: F.safeType(file.type), size: bytes.length, n: count, key, ts: this.#now() };
+      const meta = { id: fid, name: F.safeName(file.name), type: F.safeType(file.type), size: bytes.length, n: count, key, ts: now.chat ? this.#stamp(now) : this.#now() };
       if (file.thumb instanceof Uint8Array && file.thumb.length && file.thumb.length <= F.MAX_THUMB) meta.thumb = file.thumb;
       now.files.push(meta);
       return await this.#save(now);
@@ -287,13 +293,16 @@ export class Notes {
   }
 
   /**
-   * A file of one of our private notes, sent by another of our devices (docs/SYNC.md, O7). `meta` is
+   * A note's file sent by another of our devices (docs/SYNC.md, O7) or, for a shared note, by someone in
+   * its chat (`chat` set, docs/SHARED-NOTES.md N10). `meta` is
    * { id, name, type, size, thumb?, ts }; `chunk(i)` resolves to plaintext chunk i, or null when the copy
    * is gone. It is sealed again here under a key of this device's own. Returns true once it is kept.
    */
-  async _receiveFile(noteId, meta, chunk) {
+  async _receiveFile(noteId, meta, chunk, chat = null) {
     const have = this.#all.get(noteId);
-    if (!have || have.chat) return false;
+    if (!have) return false;
+    if (chat && chatKey(have.chat) !== chatKey(chat)) return false;   // from a chat: only into that chat's notes
+    if (have.chat && !have.files.some((x) => x.id === meta.id)) return false;   // a shared note names its files first
     const old = have.files.find((x) => x.id === meta.id);
     if (old && !old.gone) return true;                  // already here
     if (!old && have.files.length >= L.files) return false;
@@ -331,10 +340,10 @@ export class Notes {
     } finally { this.#receiving.delete(busy); }
   }
 
-  /** Whether a private note's file is kept on this device. */
+  /** Whether a note's file is kept on this device. */
   hasFile(noteId, fileId) {
     const n = this.#all.get(noteId);
-    return !!n && !n.chat && n.files.some((x) => x.id === fileId && !x.gone);
+    return !!n && n.files.some((x) => x.id === fileId && !x.gone);
   }
 
   /** The decrypted bytes of a file kept with a note. */
@@ -352,6 +361,7 @@ export class Notes {
 
   async _removeFile(id, fileId) {
     const n = this.#need(id);
+    if (n.chat) this.#forget(n, [fileId]);
     n.files = n.files.filter((x) => x.id !== fileId);
     await this.#store.tx([{ store: 'files', prefix: `${NOTE_PREFIX}${id}:${fileId}:`, del: true }]);
     return this.#save(n);
@@ -373,7 +383,7 @@ export class Notes {
 
   /** A clock for a change to a shared note: now, but never behind what the note has already seen. */
   #stamp(n) {
-    const seen = Math.max(n.updatedAt, n.at.t, n.at.b, n.at.o, n.at.x, ...n.items.map((i) => i.at), ...n.replies.map((r) => r.at));
+    const seen = Math.max(n.updatedAt, n.at.t, n.at.b, n.at.o, n.at.x, ...n.items.map((i) => i.at), ...n.replies.map((r) => r.at), ...n.files.map((f) => f.ts));
     return Math.max(this.#now(), seen + 1);
   }
 
@@ -435,6 +445,13 @@ export class Notes {
     this.#onChange(null, id, remote, n?.chat ? { chat: n.chat, everyone, by: n.by } : undefined);
   }
 
+  /** Delete the stored chunks of files that were in `before` and are not in `after`. */
+  async #dropChunks(noteId, before = [], after = []) {
+    const keep = new Set(after.map((f) => f.id));
+    const drop = before.filter((f) => !keep.has(f.id) && !f.gone);
+    if (drop.length) await this.#store.tx(drop.map((f) => ({ store: 'files', prefix: `${NOTE_PREFIX}${noteId}:${f.id}:`, del: true }))).catch(() => {});
+  }
+
   /** Remove a shared note from this device because of a message (the chat deleted it, or our other device hid it). */
   async _hide(id) { if (this.#all.has(id)) await this._remove(id, true); }
 
@@ -452,7 +469,8 @@ export class Notes {
       return;
     }
     let n;
-    try { n = pickNote({ ...raw, chat: own ? raw?.chat : chat, files: [] }); } catch { return; }
+    try { n = pickNote({ ...raw, chat: own ? raw?.chat : chat }); } catch { return; }
+    n.files = n.files.map(({ id: fid, name, type, size, ts }) => ({ id: fid, name, type, size, ts, gone: true }));   // never a key from the wire
     delete n.pinned;
     if (this.#hidden.has(n.id)) return;
     if (n.expiresAt && n.expiresAt <= this.#now()) return;
@@ -465,6 +483,7 @@ export class Notes {
     const clean = pickNote(next);
     await this.#store.put('kv', NOTE_PREFIX + clean.id, clean);
     this.#all.set(clean.id, clean);
+    await this.#dropChunks(clean.id, mine?.files, clean.files);
     this.#onChange(clean, undefined, true, mine ? undefined : { fresh: true, from });
     await this._sweep();
     return mine ? 'changed' : 'new';
@@ -484,11 +503,9 @@ export class Notes {
     if (n.expiresAt && n.expiresAt <= this.#now()) return;
     const local = new Map((mine?.files || []).map((f) => [f.id, f]));
     n.files = n.files.map((f) => local.get(f.id) || { ...f, gone: true });
-    const kept = new Set(n.files.map((f) => f.id));
-    const dropped = (mine?.files || []).filter((f) => !kept.has(f.id));   // removed on the other device
     const clean = pickNote(n);
     await this.#store.put('kv', NOTE_PREFIX + clean.id, clean);
-    if (dropped.length) await this.#store.tx(dropped.map((f) => ({ store: 'files', prefix: `${NOTE_PREFIX}${clean.id}:${f.id}:`, del: true }))).catch(() => {});
+    await this.#dropChunks(clean.id, mine?.files, clean.files);   // removed on the other device
     this.#all.set(clean.id, clean);
     this.#onChange(clean, undefined, true);
     await this._sweep();

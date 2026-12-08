@@ -223,7 +223,7 @@ step('reactions, edit, delete for everyone');
   await touch.detach();
   // the chat list itself does not offer text selection on a long press
   assert.equal(await pg.$eval('.contact-preview', (el) => getComputedStyle(el).userSelect), 'none');
-  await pg.click('.contact');
+  await pg.click('.contact:not(.notes-row)');
   await pg.locator('.pane.chat .composer').waitFor();
   assert.notEqual(await bubble(bob, 'hi Bob, edited').locator('.bubble').evaluate((el) => getComputedStyle(el).userSelect), 'none', 'message text stays selectable');
 }
@@ -248,7 +248,7 @@ await alice.page.fill('#pass', 'wrong passphrase');
 await alice.page.click('button[type=submit]');
 await alice.page.waitForSelector('.error:has-text("Wrong passphrase")');
 await unlock(alice);
-await alice.page.click('.contact');
+await alice.page.click('.contact:not(.notes-row)');
 await bubble(alice, 'hi Bob, edited').waitFor();
 step('encrypted at rest, unlock after reload, wrong passphrase refused');
 
@@ -260,7 +260,7 @@ await bob.page.waitForSelector('.msg.me:has-text("away 2") .ticks.sent');
 await alice.page.goto(base);
 await unlock(alice);
 await alice.page.waitForSelector('.badge:has-text("2")');
-await alice.page.click('.contact');
+await alice.page.click('.contact:not(.notes-row)');
 await bubble(alice, 'away 1').waitFor();
 await bubble(alice, 'away 2').waitFor();
 await bob.page.waitForSelector('.msg.me:has-text("away 2") .ticks.read');

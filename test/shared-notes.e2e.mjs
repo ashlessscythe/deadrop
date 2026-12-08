@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const problems = [];
 const step = (s) => console.log('ok  ' + s);
 async function page() {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|camera|getUserMedia|NotAllowed|NotFound/i.test(m.text())) problems.push(m.text()); });
@@ -112,12 +112,25 @@ await until(c, () => [...document.querySelectorAll('.check-text')].map((x) => x.
 await until(a, () => [...document.querySelectorAll('.check-text')].map((x) => x.textContent).join() === 'tent,stove,matches,lantern');
 step("Alice's linked device has the list and its edits reach Carol and Alice's phone");
 
+// Carol pastes a picture into the thread box: it is kept with the shared list for everyone (N10).
+await c.evaluate(() => {
+  const dt = new DataTransfer();
+  dt.items.add(new File(['map of the site'], 'site-map.txt', { type: 'text/plain' }));
+  document.querySelector('.pane.chat > .composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+});
+await c.waitForSelector('.note-file:has-text("site-map.txt") .file-act:has-text("Save")');
+for (const p of [a, b]) await p.waitForSelector('.note-file:has-text("site-map.txt") .file-act:has-text("Save")', { timeout: 30000 });
+const [dl] = await Promise.all([a.waitForEvent('download'), a.click('.note-file .file-act:has-text("Save")')]);
+const got = []; for await (const ch of await dl.createReadStream()) got.push(ch);
+assert.equal(Buffer.concat(got).toString(), 'map of the site');
+step('a file pasted into a shared list reaches everyone in the chat and their linked devices');
+
 // Carol did not make it: she can only remove it from her own devices.
 await c.click('.pane.chat > .bar .icon-btn[aria-label="Note options"]');
 const labels = await c.locator('dialog.sheet .action').allTextContents();
 assert.ok(!labels.includes('Delete for everyone'));
 assert.ok(labels.includes('Remove from my devices'));
-assert.ok(!labels.includes('Add a photo or file'));
+assert.ok(labels.includes('Add a photo or file'));
 await c.click('dialog.sheet .sheet-head .icon-btn');
 // Alice deletes it for everyone.
 await a.click('.pane.chat > .bar .icon-btn[aria-label="Note options"]');
@@ -170,6 +183,17 @@ await notesBtn(d).click();
 await d.click('dialog.sheet .shared-note:has-text("Plan")');
 await d.waitForSelector('.note-body strong:has-text("nine")');
 step('Dave, added later, gets the group note');
+
+// In the group, Alice adds a file with +: Carol and Dave each get their own copy.
+await notesBtn(a).click();
+await a.click('dialog.sheet .shared-note:has-text("Plan")');
+await a.waitForSelector('.note-body strong:has-text("nine")');
+await a.setInputFiles('.pane.chat > .composer .attach input[type=file]', { name: 'route.txt', mimeType: 'text/plain', buffer: Buffer.from('north then east') });
+await a.waitForSelector('.note-file:has-text("route.txt") .file-act:has-text("Save")');
+for (const p of [c, d]) await p.waitForSelector('.note-file:has-text("route.txt") .file-act:has-text("Save")', { timeout: 30000 });
+await a.click('.pane.chat > .bar .icon-btn >> nth=0');
+await a.waitForSelector('.head-name:has-text("Trip")');
+step('a file added to a group note reaches the others');
 
 await notesBtn(a).click();
 await a.click('dialog.sheet .shared-note:has-text("Plan")');

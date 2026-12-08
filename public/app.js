@@ -215,15 +215,18 @@ function showMain() {
   M.addEventListener('note-sync', (e) => N?.applyRemote(e.detail.note, e.detail.removed).catch(() => {}));   // from another of our devices
   // A note's file from another of our devices, or a request for one we have.
   M.addEventListener('note-file', (e) => {
-    const { note, f, c } = e.detail;
-    notesReady.then(() => N.receiveFile(note, f, (i) => M.noteFileChunk(c, i))).catch(() => {}).finally(() => M.dropNoteFile(c));
+    const { note, f, c, chat } = e.detail;
+    notesReady.then(() => N.receiveFile(note, f, (i) => M.noteFileChunk(c, i), chat)).catch(() => {}).finally(() => M.dropNoteFile(c));
   });
   M.addEventListener('note-file-want', (e) => {
-    const { note, f, did } = e.detail;
+    const { note, f, did, cid, ik } = e.detail;
     notesReady.then(async () => {
       if (!N.hasFile(note, f)) return;
-      const rec = N.get(note).files.find((x) => x.id === f);
-      await M.sendNoteFile(note, rec, await N.readFile(note, f), did);
+      const n = N.get(note);
+      if (cid && (!n.chat || chatKey(n.chat) !== chatKey(M.chatOf(cid)))) return;   // only to the chat the note belongs to
+      const rec = n.files.find((x) => x.id === f);
+      const bytes = await N.readFile(note, f);
+      await (cid ? M.sendSharedNoteFile(cid, note, rec, bytes, ik) : M.sendNoteFile(note, rec, bytes, did));
     }).catch(() => {});
   });
 
@@ -298,7 +301,7 @@ function renderList() {
 
 function drawList() {
   const contacts = [...M.contacts.values(), ...M.groups.values()].sort((a, b) => (b.last?.ts || b.createdAt) - (a.last?.ts || a.createdAt));
-  const notesRow = N?.list().length ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotes()) : null;
+  const notesRow = N ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotes()) : null;
   if (!contacts.length) {
     ui.els.list.replaceChildren(notesRow || '', h('li', { class: 'empty' },
       h('p', { class: 'empty-title' }, 'No contacts yet'),
@@ -904,16 +907,26 @@ function renderNotes(fresh = false) {
   const n = N.get(ui.notes);
   const cid = n.chat ? M.cidOfChat(n.chat) : null;
   const back = cid ? () => openChat(cid) : () => openNotes();
-  const v = notesUi.noteView(N, ui.notes, { fresh, onBack: back, shared: n.chat ? sharedOpts(n, cid, back) : null, files: n.chat ? null : noteFileSync });
+  const v = notesUi.noteView(N, ui.notes, { fresh, onBack: back, shared: n.chat ? sharedOpts(n, cid, back) : null, files: noteFileSync });
   ui.notesView = { id: ui.notes, ...v };
   chat.replaceChildren(...v.els);
 }
 
 /** Files of private notes travel to our other linked devices (docs/SYNC.md, O7). */
+// A shared note's files go to everyone in its chat too (docs/SHARED-NOTES.md, N10).
+const noteCid = (id) => { const c = N.get(id)?.chat; return c ? M.cidOfChat(c) : null; };
 const noteFileSync = {
-  added: (id, f) => { if (M.hasLinkedDevices) N.readFile(id, f.id).then((b) => M.sendNoteFile(id, f, b)).catch(() => {}); },
-  canGet: () => !!M?.hasLinkedDevices,
-  get: async (id, fid) => { await M.askNoteFile(id, fid); toast('Asked your other devices. It comes over the next time one of them is open.', 5000); },
+  added: (id, f) => {
+    const cid = noteCid(id);
+    if (!cid && !M.hasLinkedDevices) return;
+    N.readFile(id, f.id).then((b) => (cid ? M.sendSharedNoteFile(cid, id, f, b) : M.sendNoteFile(id, f, b))).catch(() => {});
+  },
+  canGet: (id) => !!noteCid(id) || !!M?.hasLinkedDevices,
+  get: async (id, fid) => {
+    const cid = noteCid(id);
+    if (cid) { await M.askSharedNoteFile(cid, id, fid); toast('Asked the chat for it. It comes over when someone who has it opens Deadrop.', 5000); return; }
+    await M.askNoteFile(id, fid); toast('Asked your other devices. It comes over the next time one of them is open.', 5000);
+  },
 };
 
 /** What the note view needs for a note shared in a chat. */
