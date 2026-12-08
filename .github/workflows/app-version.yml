@@ -1,0 +1,36 @@
+name: App Store version
+# Keeps the relay's "Update now" answer current. Apple's lookup refuses Cloudflare Workers, so this job
+# asks Apple (tools/app-version.mjs) and, when the App Store version changed, commits src/app-version.js
+# and starts "Deploy relay" (a push made with GITHUB_TOKEN does not start workflows; a dispatch does).
+on:
+  schedule:
+    - cron: "17 * * * *"   # hourly
+  workflow_dispatch:
+concurrency: app-version
+permissions:
+  contents: write   # commit src/app-version.js to main
+  actions: write    # dispatch deploy.yml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Ask the App Store
+        id: ask
+        run: |
+          out=$(node tools/app-version.mjs)
+          echo "$out"
+          case "$out" in changed*) echo "changed=true" >> "$GITHUB_OUTPUT";; esac
+      - name: Commit and deploy
+        if: steps.ask.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/app-version.js
+          git commit -m "App Store version: $(grep -o "version: '[^']*'" src/app-version.js)"
+          git push origin HEAD:main
+          gh workflow run deploy.yml --ref main
