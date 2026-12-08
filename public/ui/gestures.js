@@ -1,9 +1,14 @@
-// Touch gestures. Swipe right from the left edge goes back: thread panel -> chat -> chat list.
+// Touch gestures. Swipe right goes back: thread panel -> chat -> chat list. It can start at the left edge,
+// or anywhere inside the chat that is not a message bubble, the composer, a text field or something that scrolls sideways.
 // Swipe left on a message starts a reply to it (it fires a 'deadrop:reply' event the app listens for).
 // It drives the same Back button a tap would, so there is one code path for going back.
 
 const EDGE = 36;        // px from the left edge where a swipe may start
 const COMMIT = 80;      // px of travel that counts as "go back"
+const SLOP = 10;        // px a swipe started away from the edge must travel before we decide it is a swipe
+
+// Places where a swipe that does not start at the edge must not go back.
+const KEEP = '.bubble, .composer, .fmt-bar, input, textarea, select, [contenteditable], .plus-menu, [role="menu"]';
 
 let start = null, pane = null;
 
@@ -26,16 +31,42 @@ function reset(animate) {
   pane = null; start = null;
 }
 
+/** True when something between `el` and `root` scrolls sideways (a wide code block, a table, the format bar). */
+function scrollsSideways(el, root) {
+  for (let n = el; n && n !== root && n.nodeType === 1; n = n.parentElement) {
+    if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+  }
+  return false;
+}
+
+/** Whether a swipe from away from the edge, starting on `t`, may go back. */
+function anywhereOk(t, host) {
+  if (!t?.closest || !host.contains(t) || t.closest(KEEP)) return false;
+  const sel = getSelection?.();
+  if (sel && !sel.isCollapsed) return false;   // the user is selecting text
+  return !scrollsSideways(t, host);
+}
+
 addEventListener('touchstart', (e) => {
-  if (e.touches.length !== 1 || e.touches[0].clientX > EDGE || !backButton()) return;
-  start = { x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false };
-  pane = panel() || document.querySelector('.pane.chat');
+  if (e.touches.length !== 1 || !backButton()) return;
+  const host = panel() || document.querySelector('.pane.chat');
+  const x = e.touches[0].clientX, edge = x <= EDGE;
+  if (!host || (!edge && !anywhereOk(e.target, host))) return;
+  start = { x, y: e.touches[0].clientY, moved: false, edge };
+  pane = host;
 }, { passive: true });
 
 addEventListener('touchmove', (e) => {
   if (!start) return;
   const dx = e.touches[0].clientX - start.x, dy = e.touches[0].clientY - start.y;
-  if (!start.moved && Math.abs(dy) > Math.abs(dx)) return reset(false);   // it is a scroll, not a swipe
+  if (!start.moved) {
+    if (!start.edge) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;   // not sure yet
+      if (dx <= 0 || Math.abs(dx) < Math.abs(dy) * 1.5) return reset(false);   // a scroll, or a leftward swipe (reply)
+      const sel = getSelection?.();
+      if (sel && !sel.isCollapsed) return reset(false);
+    } else if (Math.abs(dy) > Math.abs(dx)) return reset(false);   // it is a scroll, not a swipe
+  }
   start.moved = true;
   start.dx = dx;
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) pane.style.transform = `translateX(${Math.max(0, dx)}px)`;
@@ -43,7 +74,7 @@ addEventListener('touchmove', (e) => {
 
 addEventListener('touchend', () => {
   if (!start) return;
-  const go = start.dx > COMMIT;
+  const go = start.moved && start.dx > COMMIT;
   reset(!go);
   if (go) backButton()?.click();
 });
