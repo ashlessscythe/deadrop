@@ -80,7 +80,7 @@ export default {
     }
     if (url.pathname === '/relay/v1/app/ios') {
       if (request.method !== 'GET') return reply(405);
-      const found = await storeVersion();
+      const found = storeVersion();
       return new Response(JSON.stringify(found), { headers: { ...CORS, 'Cache-Control': found.version ? 'public, max-age=3600' : 'no-store', 'Content-Type': 'application/json' } });
     }
     const mailbox = (sid) => env.MAILBOX.get(env.MAILBOX.idFromName(sid));
