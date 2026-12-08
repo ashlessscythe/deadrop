@@ -44,6 +44,7 @@ async function boot() {
   // deadrop://share is the share extension handing over something shared from another app.
   native?.onOpenUrl((url) => {
     if (url.startsWith('deadrop://share')) return void checkShared();
+    if (url.startsWith('deadrop://invite?')) url = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('u') || '';   // from the web invite page
     if (!/#i=/.test(url)) return;
     if (M) offerInvite(url); else pendingInvite = url;   // after unlock, showMain() offers it
   });
@@ -61,7 +62,7 @@ async function boot() {
   }
   if (!window.indexedDB || !window.crypto?.getRandomValues) return screen(h('div', { class: 'card' }, logo(), h('h1', {}, 'This browser is not supported'), h('p', { class: 'muted' }, 'Deadrop needs IndexedDB and Web Crypto. Private browsing windows often disable them.')));
   try {
-    if (!(await Messenger.exists())) return showSetup();
+    if (!(await Messenger.exists())) return pendingInvite && appleMobile() ? showGetApp() : showSetup();
     // A device you chose to trust opens straight away, until its time runs out or you lock it.
     const trusted = await vaultUi.tryTrusted();
     if (trusted) {
@@ -75,6 +76,33 @@ async function boot() {
 
 function screen(...content) {
   root.replaceChildren(h('div', { class: 'center' }, content));
+}
+
+const APP_STORE = 'https://apps.apple.com/app/id6841588513';
+
+/** An iPhone or iPad browser (iPadOS reports itself as a Mac, but has touch), not the installed home-screen web app. */
+function appleMobile() {
+  if (native || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return false;
+  const ua = navigator.userAgent;
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+// Someone opened an invite in the iPhone or iPad browser with no Deadrop here. When the app is installed, iOS
+// opens invite links in it (universal link), so this page mostly greets people who don't have it yet: it points
+// them to the App Store and still lets them use Deadrop in the browser.
+function showGetApp() {
+  const invite = pendingInvite;
+  const copied = h('p', { class: 'hint', role: 'status' });
+  screen(h('div', { class: 'card' },
+    logo(),
+    h('h1', {}, 'You have a Deadrop invite'),
+    h('p', { class: 'lead' }, 'Someone wants to message you privately. Get the Deadrop app, or use Deadrop right here in your browser.'),
+    h('a', { class: 'btn primary block', href: APP_STORE, rel: 'noopener' }, 'Get the app on the App Store'),
+    h('p', { class: 'hint' }, 'After installing, tap the invite link again and it opens in the app. Or copy it now and paste it under Add a contact.'),
+    h('button', { class: 'btn block', type: 'button', onclick: () => navigator.clipboard?.writeText(invite).then(() => { copied.textContent = 'Invite link copied.'; }, () => { copied.textContent = 'Could not copy. Tap the invite link again after installing.'; }) }, 'Copy invite link'),
+    copied,
+    h('button', { class: 'btn block', type: 'button', onclick: () => showSetup() }, 'Continue in browser'),
+    h('p', { class: 'small' }, 'Already have the app? ', h('a', { href: 'deadrop://invite?u=' + encodeURIComponent(invite) }, 'Open the invite in Deadrop'))));
 }
 
 function showSetup() {
