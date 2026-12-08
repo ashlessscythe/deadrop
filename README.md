@@ -135,7 +135,7 @@ Not covered by any test: real push delivery, real passkey hardware, camera scann
 Fork, then edit `wrangler.jsonc`: give the worker your own name, pick rate-limit `namespace_id`s unused in your Cloudflare account, and drop the `send_email` binding (or point it at a domain you have onboarded to Email Sending, and change the addresses in `src/reports.js`). Then `npx wrangler deploy`. Invite links carry the relay origin, so people on your relay can still talk to people on others.
 
 ## CI
-- `.github/workflows/ci.yml`: unit tests, `node --check` on the app's JavaScript, the relay test and the two-browser test against `wrangler dev`, on every pull request and push.
+- `.github/workflows/ci.yml`: a secret scan (gitleaks; exceptions in `.gitleaks.toml`), unit tests, `node --check` on the app's JavaScript, the relay test and the two-browser test against `wrangler dev`, on every pull request and push.
 - `.github/workflows/deploy.yml`: deploys the relay and web app on push to `main`.
 - `.github/workflows/native.yml`: an unsigned Android build on pull requests that touch `native/` (iOS and Mac need macOS runners, so they build only on manual runs); run it by hand with "upload" ticked to sign and send builds to TestFlight and Google Play. Secrets: [docs/NATIVE.md](docs/NATIVE.md).
 

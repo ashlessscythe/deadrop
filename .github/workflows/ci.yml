@@ -7,6 +7,19 @@ on:
 permissions:
   contents: read
 jobs:
+  secrets:
+    # Fails on any new key, token or password (rules: gitleaks defaults; exceptions in .gitleaks.toml).
+    # A key that must be public (Firebase client config) gets restricted first, then allowlisted there.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   test:
     runs-on: ubuntu-latest
     steps:

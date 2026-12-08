@@ -1,0 +1,16 @@
+# Secret scan (gitleaks, run by .github/workflows/ci.yml). Fails CI when a key, token or password lands in the repo.
+title = "deadrop"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Not secrets"
+paths = [
+  # Firebase client config: these API keys ship inside every app build. They are restricted in
+  # Google Cloud (Android key: FCM Registration + Firebase Installations only; iOS key likewise).
+  '''^native/android/app/google-services\.json$''',
+  '''^native/ios/App/App/GoogleService-Info\.plist$''',
+  # Throwaway key generated inside the test at run time.
+  '''^test/fcm\.test\.mjs$''',
+]
