@@ -129,7 +129,7 @@ Not covered by any test: real push delivery, real passkey hardware, camera scann
 `vendor-src/` pins the versions (`package.json` + lockfile). To rebuild `public/vendor/`: `cd vendor-src && npm ci && npm run build`.
 
 ## Deploy
-`npx wrangler deploy` from the repository root. `.github/workflows/deploy.yml` does this on every push to `main` after the tests pass (when the repository variable `DEPLOY_RELAY` is `true`; secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`). The first deploy creates the `Mailbox` Durable Object class (migration `v1`). Bump `CACHE` in `public/sw.js` and `VERSION` in `public/app.js` when shipping changes.
+`npx wrangler deploy` from the repository root. `.github/workflows/deploy.yml` does this on every push to `main` after the tests pass (secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`). The first deploy creates the `Mailbox` Durable Object class (migration `v1`). Bump `CACHE` in `public/sw.js` and `VERSION` in `public/app.js` when shipping changes.
 
 ### Running your own relay
 Fork, then edit `wrangler.jsonc`: give the worker your own name, pick rate-limit `namespace_id`s unused in your Cloudflare account, and drop the `send_email` binding (or point it at a domain you have onboarded to Email Sending, and change the addresses in `src/reports.js`). Then `npx wrangler deploy`. Invite links carry the relay origin, so people on your relay can still talk to people on others.
