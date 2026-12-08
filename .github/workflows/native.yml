@@ -1,0 +1,200 @@
+name: Deadrop apps
+# Builds the iOS, Mac and Android apps from this repository (Capacitor shell in native/, web app in public/).
+# The Mac app is the same iOS target built for Mac Catalyst (native/tools/capacitor-catalyst.sh).
+# Pull requests: unsigned test builds, no secrets needed.
+# Run it by hand with "upload" ticked to sign and send a build to TestFlight and Google Play (internal testing).
+# Secrets and first-time setup: docs/NATIVE.md
+on:
+  pull_request:
+    paths: ["native/**", "public/core/platform.js", ".github/workflows/native.yml"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Sign and upload to TestFlight and Google Play internal testing
+        type: boolean
+        default: false
+      ios:
+        description: Include the iPhone and iPad app
+        type: boolean
+        default: true
+      mac:
+        description: Include the Mac app (App Store Connect, macOS). Paused by default to save macOS runner minutes.
+        type: boolean
+        default: false
+      android:
+        description: Include Android (on hold until there is a test device)
+        type: boolean
+        default: false
+env:
+  # Build numbers continue from the old monorepo workflow (last run 48), so App Store Connect always sees a higher one.
+  BUILD_OFFSET: 100
+concurrency:
+  group: deadrop-native-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: native
+jobs:
+  android:
+    if: ${{ github.event_name == 'pull_request' || inputs.android }}
+    runs-on: ubuntu-latest
+    env:
+      PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}   # only checked for presence; the upload step reads the secret itself
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: node build-www.mjs && npx cap sync android
+      - name: Debug build
+        if: ${{ !inputs.upload }}
+        working-directory: native/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Signed release bundle
+        if: ${{ inputs.upload }}
+        working-directory: native/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          DEADROP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set (see docs/NATIVE.md)"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          DEADROP_VERSION_CODE=$((GITHUB_RUN_NUMBER + BUILD_OFFSET)) DEADROP_KEYSTORE="$RUNNER_TEMP/upload.jks" ./gradlew --no-daemon bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deadrop-android
+          path: |
+            native/android/app/build/outputs/apk/debug/*.apk
+            native/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+      - name: Upload to Google Play (internal testing)
+        if: ${{ inputs.upload && env.PLAY_JSON != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: info.tonysapps.deadrop
+          releaseFiles: native/android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: draft
+
+  ios:
+    if: ${{ github.event_name == 'pull_request' || inputs.ios }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node build-www.mjs && npx cap sync ios
+      - name: Simulator build (unsigned)
+        if: ${{ !inputs.upload }}
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40; exit ${PIPESTATUS[0]}
+      - name: Archive, sign and upload to TestFlight
+        if: ${{ inputs.upload }}
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))
+          for v in TEAM_ID KEY_ID ISSUER_ID KEY_P8; do test -n "${!v}" || { echo "::error::$v secret is missing (see docs/NATIVE.md)"; exit 1; }; done
+          KEY="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"; printf '%s\n' "$KEY_P8" > "$KEY"
+          node tools/revoke-ci-dev-certs.mjs
+          node tools/drop-stale-profiles.mjs
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Deadrop.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" \
+            "${AUTH[@]}" archive | tail -n 40; test ${PIPESTATUS[0]} -eq 0
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Deadrop.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40; test ${PIPESTATUS[0]} -eq 0
+
+  mac:
+    # Paused on pull requests (macOS runner minutes); tick "mac" on a manual run to build it.
+    if: ${{ inputs.mac }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node build-www.mjs && npx cap sync ios
+      - name: Capacitor for Mac Catalyst
+        run: tools/capacitor-catalyst.sh
+      - name: Mac build (unsigned)
+        if: ${{ !inputs.upload }}
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 60; exit ${PIPESTATUS[0]}
+      - name: Archive, sign and upload to App Store Connect
+        if: ${{ inputs.upload }}
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          BUILD=$((GITHUB_RUN_NUMBER + BUILD_OFFSET))
+          for v in TEAM_ID KEY_ID ISSUER_ID KEY_P8; do test -n "${!v}" || { echo "::error::$v secret is missing (see docs/NATIVE.md)"; exit 1; }; done
+          KEY="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"; printf '%s\n' "$KEY_P8" > "$KEY"
+          node tools/revoke-ci-dev-certs.mjs
+          node tools/drop-stale-profiles.mjs
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -archivePath "$RUNNER_TEMP/DeadropMac.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" \
+            "${AUTH[@]}" archive | tail -n 60; test ${PIPESTATUS[0]} -eq 0
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          # Signed copy kept on the runner so the log shows what App Store processing will see.
+          sed 's#<string>upload</string>#<string>export</string>#' "$RUNNER_TEMP/export.plist" > "$RUNNER_TEMP/export-local.plist"
+          if xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DeadropMac.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export-local.plist" \
+               -exportPath "$RUNNER_TEMP/inspect" "${AUTH[@]}" > "$RUNNER_TEMP/inspect.log" 2>&1; then
+            PKG=$(ls "$RUNNER_TEMP"/inspect/*.pkg | head -n 1)
+            pkgutil --expand-full "$PKG" "$RUNNER_TEMP/pkg"
+            APP=$(find "$RUNNER_TEMP/pkg" -maxdepth 4 -name '*.app' -type d | head -n 1)
+            echo "::group::Mac app as uploaded: $APP"
+            codesign -dvv "$APP" 2>&1 | grep -E 'Authority|Identifier|TeamIdentifier' || true
+            codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - || true
+            security cms -D -i "$APP/Contents/embedded.provisionprofile" 2>/dev/null | plutil -extract Entitlements xml1 -o - - || echo "no embedded.provisionprofile"
+            plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Version|SupportedPlatforms)|LSApplicationCategoryType|LSMinimumSystemVersion|UIDeviceFamily|LSRequiresIPhoneOS'
+            ls "$APP/Contents/Frameworks" || true
+            for f in "$APP"/Contents/Frameworks/*.framework; do codesign -dvv "$f" 2>&1 | grep -E '^Authority' | head -n 1 | sed "s#^#$(basename "$f"): #"; done
+            codesign --verify --deep --strict "$APP" && echo "codesign verify: ok"
+            echo "::endgroup::"
+          else
+            tail -n 30 "$RUNNER_TEMP/inspect.log"
+          fi
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DeadropMac.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 60; test ${PIPESTATUS[0]} -eq 0

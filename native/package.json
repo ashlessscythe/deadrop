@@ -1,0 +1,28 @@
+{
+  "name": "deadrop-native",
+  "private": true,
+  "description": "Capacitor shell that packages Deadrop's PWA (../public) as the iOS and Android apps.",
+  "type": "module",
+  "scripts": {
+    "www": "node build-www.mjs",
+    "sync": "node build-www.mjs && cap sync",
+    "ios": "node build-www.mjs && cap sync ios && cap open ios",
+    "android": "node build-www.mjs && cap sync android && cap open android"
+  },
+  "dependencies": {
+    "@capacitor-firebase/messaging": "8.6.0",
+    "@capacitor/android": "8.3.7",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.3.7",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/ios": "8.3.7",
+    "@capacitor/keyboard": "8.0.6",
+    "@capacitor/share": "8.0.3",
+    "@capgo/capacitor-native-biometric": "8.9.3",
+    "@capgo/native-purchases": "8.11.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.7",
+    "esbuild": "0.28.2"
+  }
+}

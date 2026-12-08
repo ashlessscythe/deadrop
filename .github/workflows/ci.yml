@@ -1,0 +1,43 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Syntax check (web app and relay)
+        run: |
+          tmp="$RUNNER_TEMP/check.mjs"
+          find public src -name '*.js' -not -path 'public/vendor/*' | while read -r f; do cp "$f" "$tmp"; node --check "$tmp" || { echo "::error file=$f::syntax error"; exit 1; }; done
+      - name: Unit tests
+        run: |
+          for t in test/*.test.mjs; do
+            case "$t" in test/relay.test.mjs|test/e2e.test.mjs) continue;; esac
+            echo "::group::$t"; node --test "$t" || fail=1; echo "::endgroup::"
+          done
+          exit ${fail:-0}
+      - name: Install Playwright (Chromium)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i playwright@1 >/dev/null
+          npx playwright install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - name: Start the relay (wrangler dev)
+        run: |
+          npx --yes wrangler@4 dev --port 8791 --ip 127.0.0.1 > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for i in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:8791/ && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/wrangler.log"; exit 1
+      - name: Relay test
+        run: node --test test/relay.test.mjs
+      - name: Two-browser test
+        run: node test/e2e.test.mjs
+      - name: wrangler log
+        if: failure()
+        run: cat "$RUNNER_TEMP/wrangler.log" || true

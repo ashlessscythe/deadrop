@@ -1,0 +1,13 @@
+/* Vault workstream: passkey list, backup and restore forms. Colours come from the theme variables only. */
+
+.vault h3:not(:first-child) { margin-top: 0.8rem; }
+
+.vault-passkeys { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.vault-passkey { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; padding: 0.4rem 0.4rem 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: min(12px, var(--radius)); }
+.vault-passkey > span { flex: 1 1 9rem; min-width: 0; }
+
+.vault-unlock { display: grid; width: 100%; }
+.vault-unlock[hidden], .vault-passkeys[hidden] { display: none; }
+
+.sheet input[type=file] { width: 100%; min-height: 2.75rem; padding: 0.35rem; border: 1px dashed var(--line); border-radius: min(12px, var(--radius)); color: var(--text); background: transparent; }
+.sheet input[type=file]::file-selector-button { min-height: 2rem; margin-right: 0.7rem; padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
