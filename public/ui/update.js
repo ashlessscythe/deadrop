@@ -1,7 +1,7 @@
 // "Update now" banner.
-//  - iPhone app: asks the relay which version the App Store offers (the relay asks Apple, so the app
-//    itself talks only to the relay). An app cannot install its own update, so the button opens the
-//    App Store page. Before the app is listed, or on TestFlight builds with nothing newer, nothing shows.
+//  - iPhone app: asks Apple's public lookup which version the App Store offers (native.storeVersion),
+//    falling back to the relay, which serves the version a scheduled GitHub job records. An app cannot
+//    install its own update, so the button opens the App Store page. Before the app is listed, or on TestFlight builds with nothing newer, nothing shows.
 //  - Website: the service worker changes with each release; when the new one takes over an open page,
 //    the button reloads it. A first visit (no worker yet) shows nothing.
 import { native, newerVersion } from '../core/platform.js';
@@ -27,8 +27,12 @@ async function checkStore() {
   if (Date.now() - lastCheck < STORE_CHECK_EVERY) return;
   lastCheck = Date.now();
   try {
-    const [mine, res] = await Promise.all([native.version(), fetch(native.relay + '/relay/v1/app/ios', { cache: 'no-store' })]);
-    const { version, url } = await res.json();
+    const mine = await native.version();
+    // 1.4.2 and later ask Apple themselves; the relay's answer (kept current by a scheduled job) is the
+    // fallback, and the only source for builds before 1.4.2.
+    let found = native.storeVersion ? await native.storeVersion() : { version: null };
+    if (!found?.version) found = await (await fetch(native.relay + '/relay/v1/app/ios', { cache: 'no-store' })).json();
+    const { version, url } = found || {};
     if (!mine || typeof version !== 'string' || !newerVersion(version, mine)) return;
     if (typeof url !== 'string' || !url.startsWith('https://apps.apple.com/')) return;
     let dismissed = null;

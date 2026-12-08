@@ -4,7 +4,8 @@
 //
 // Plugins are registered by name (no web fallbacks bundled): this file only ever runs inside the apps.
 
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { LOOKUP, parseLookup } from '../src/appstore.js';
 
 const RELAY = 'https://deadrop.tonysapps.info';
 const SECRET_KEY = 'deadrop.unlock';
@@ -205,6 +206,19 @@ globalThis.DeadropNative = Object.freeze({
     }
     try { await ShareInbox.discard({ ids: batches.map((b) => b.id) }); } catch { /* removed after a day anyway */ }
     return items;
+  },
+
+  /**
+   * The version the App Store offers, asked of Apple's public lookup (by App Store id only, nothing about
+   * the user) through the native HTTP client, since Apple's answer carries no CORS header for the web view.
+   * Returns { version, url } or { version: null }. Never throws.
+   */
+  async storeVersion() {
+    try {
+      const res = await CapacitorHttp.get({ url: LOOKUP, responseType: 'text' });
+      if (res.status !== 200) return { version: null };
+      return parseLookup(typeof res.data === 'string' ? JSON.parse(res.data) : res.data);
+    } catch { return { version: null }; }
   },
 
   /** This app's own version, as the App Store shows it (for example "1.0"). */
