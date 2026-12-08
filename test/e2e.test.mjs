@@ -187,6 +187,48 @@ await alice.page.click('dialog.sheet .btn.danger');
 await bubble(bob, 'threaded reply').waitFor({ state: 'detached' });
 step('reactions, edit, delete for everyone');
 
+// --- swipe right from anywhere in the chat goes back to the list; not from a bubble or the composer, not when scrolling ---
+{
+  const pg = bob.page, touch = await pg.context().newCDPSession(pg);
+  const drag = async (x, y, dx, dy) => {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let k = 1; k <= 8; k++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * k / 8, y: y + dy * k / 8 }] });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await pg.waitForTimeout(250);
+  };
+  const open = () => pg.evaluate(() => document.querySelector('.shell').classList.contains('chat-open'));
+  // an empty point in the middle of the messages (not on a bubble), well away from the left edge
+  const empty = await pg.evaluate(() => {
+    const r = document.querySelector('.pane.chat .messages').getBoundingClientRect();
+    for (let y = r.top + 20; y < r.bottom - 20; y += 10) for (let x = r.left + 80; x < r.right - 80; x += 10) {
+      const el = document.elementFromPoint(x, y);
+      if (el && el.closest('.messages') && !el.closest('.bubble')) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(empty, 'found an empty point in the chat');
+  const bub = await bubble(bob, 'hi Bob, edited').locator('.bubble').boundingBox();
+  const field = await pg.locator('.pane.chat .composer textarea').boundingBox();
+  assert.ok(await open(), 'chat open before swiping');
+  await drag(Math.max(bub.x + bub.width / 2, 60), bub.y + bub.height / 2, 200, 0);
+  assert.ok(await open(), 'a swipe on a message bubble does not go back');
+  await drag(Math.max(field.x + 20, 60), field.y + field.height / 2, 200, 0);
+  assert.ok(await open(), 'a swipe in the composer does not go back');
+  await drag(empty.x, empty.y, 30, 220);
+  assert.ok(await open(), 'a vertical scroll does not go back');
+  await drag(empty.x, empty.y, -150, 0);
+  assert.ok(await open(), 'a left swipe does not go back');
+  await drag(empty.x, empty.y, 160, 10);
+  assert.ok(!(await open()), 'a right swipe from an empty point goes back to the list');
+  await touch.detach();
+  // the chat list itself does not offer text selection on a long press
+  assert.equal(await pg.$eval('.contact-preview', (el) => getComputedStyle(el).userSelect), 'none');
+  await pg.click('.contact');
+  await pg.locator('.pane.chat .composer').waitFor();
+  assert.notEqual(await bubble(bob, 'hi Bob, edited').locator('.bubble').evaluate((el) => getComputedStyle(el).userSelect), 'none', 'message text stays selectable');
+}
+step('swipe back from anywhere in a chat; chat list rows not selectable');
+
 // --- storage: nothing readable at rest, survives reload, wrong passphrase rejected ---
 const leaked = await alice.page.evaluate(async () => {
   const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
