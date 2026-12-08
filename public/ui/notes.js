@@ -31,6 +31,14 @@ function summary(n) {
   return text || (n.replies.length ? '' : 'No text');
 }
 
+/** How many notes and lists there are, never their titles (the chat list can be seen over a shoulder). */
+export function notesCount(all) {
+  const notes = all.filter((n) => n.kind !== 'list').length, lists = all.length - notes;
+  if (!all.length) return 'Empty. Drop your first note here.';
+  const part = (k, one, many) => (k ? `${k} ${k === 1 ? one : many}` : '');
+  return [part(notes, 'note', 'notes'), part(lists, 'list', 'lists')].filter(Boolean).join(' · ');
+}
+
 /** The "Notes & lists" row at the top of the chat list. */
 export function notesRow(N, current, onOpen) {
   const all = N.list();
@@ -40,7 +48,7 @@ export function notesRow(N, current, onOpen) {
       h('span', { class: 'avatar notes-avatar', 'aria-hidden': 'true' }, icon('note', 20)),
       h('span', { class: 'contact-main' },
         h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, 'Notes & lists'), h('span', { class: 'verified', title: 'Only on your devices' }, icon('lock', 13))),
-        h('span', { class: 'contact-preview clip' }, all.length ? noteTitle(all[0]) : 'Private. Only on this device.')),
+        h('span', { class: 'contact-preview clip' }, notesCount(all))),
       h('span', { class: 'contact-side' }, h('span', { class: 'contact-time' }, last ? listTime(last) : ''))));
 }
 
@@ -145,10 +153,9 @@ export function noteView(N, id, { onBack, fresh = false, shared = null, files: s
     const list = [...(e.clipboardData?.files || [])];
     if (!list.length) return;
     e.preventDefault();
-    if (shared) return toast('Shared notes cannot hold files yet. Send the file in the chat instead.', 4000);
     (async () => { for (const f of list.slice(0, 10)) await addFile(f); })();
   };
-  const reply = composer({ placeholder: 'Add to thread', label: 'Add to thread', maxlength: NOTE_LIMITS.reply, onFile: shared ? undefined : addFile, onSend: async (t) => { await N.reply(id, t); page.scrollTop = page.scrollHeight; } });
+  const reply = composer({ placeholder: 'Add to thread', label: 'Add to thread', maxlength: NOTE_LIMITS.reply, onFile: addFile, onSend: async (t) => { await N.reply(id, t); page.scrollTop = page.scrollHeight; } });
   reply.input.addEventListener('paste', onPaste);
 
   page.append(...[content, files, isList ? h('div', { class: 'note-list-wrap' }, items, addItem.form) : null, thread].filter(Boolean));
@@ -160,7 +167,7 @@ export function noteView(N, id, { onBack, fresh = false, shared = null, files: s
       act(() => s, n.kind === 'list' ? 'Rename' : 'Edit', () => startEdit()),
       act(() => s, n.pinned ? 'Unpin' : 'Pin to top', () => N.edit(id, { pinned: !n.pinned }).catch(oops)),
       act(() => s, n.expiresAt ? `Disappears ${leftLabel(n.expiresAt)} · change` : 'Disappear after…', () => timer()),
-      shared ? null : act(() => s, 'Add a photo or file', () => reply.form.querySelector('.attach input[type=file]')?.click()),
+      act(() => s, 'Add a photo or file', () => reply.form.querySelector('.attach input[type=file]')?.click()),
       n.kind === 'list' && n.items.some((i) => i.done) ? act(() => s, 'Clear done items', () => N.clearDone(id).catch(oops)) : null,
       act(() => s, 'Copy as text', async () => {
         const text = [n.title, n.kind === 'list' ? n.items.map((i) => `${i.done ? '[x]' : '[ ]'} ${i.text}`).join('\n') : n.body].filter(Boolean).join('\n\n');
@@ -199,8 +206,8 @@ export function noteView(N, id, { onBack, fresh = false, shared = null, files: s
 
   function renderFiles(n) {
     files.replaceChildren(...n.files.map((f) => storedFileBlock(f, () => N.readFile(id, f.id), {
-      onGet: sync?.canGet() ? () => sync.get(id, f.id) : null,
-      onRemove: async () => { if (await confirmDialog('Remove this file?', 'It is deleted from this device.', 'Remove', true)) N.removeFile(id, f.id).catch(oops); },
+      onGet: sync?.canGet(id) ? () => sync.get(id, f.id) : null,
+      onRemove: async () => { if (await confirmDialog('Remove this file?', shared ? 'It is removed from this note for everyone in the chat.' : 'It is deleted from this device.', 'Remove', true)) N.removeFile(id, f.id).catch(oops); },
     })));
     files.hidden = !n.files.length;
   }
