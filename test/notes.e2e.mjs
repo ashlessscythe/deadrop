@@ -93,6 +93,26 @@ assert.ok(fileRaw.keys.length && fileRaw.keys.every((k) => k.startsWith('note:')
 assert.ok(!fileRaw.text.includes('tent, stove'), 'file is encrypted at rest');
 step('file kept with a note, encrypted, saved back intact');
 
+// Pasting a picture into the thread box (or the note's text) keeps it with the note; text pastes as usual.
+async function pasteFile(sel, name, type, text) {
+  await p.evaluate(([sel, name, type, text]) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], name, { type }));
+    document.querySelector(sel).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, [sel, name, type, text]);
+}
+await pasteFile('.pane.chat > .composer textarea', 'pasted.txt', 'text/plain', 'from the clipboard');
+await p.waitForSelector('.note-file:has-text("pasted.txt")');
+assert.equal(await p.inputValue('.pane.chat > .composer textarea'), '');
+await p.click('.pane.chat > .bar .icon-btn[aria-label="Note options"]');
+await p.click('dialog.sheet .action:has-text("Edit")');
+await p.waitForSelector('.note-editor');
+await pasteFile('.note-editor', 'in-body.txt', 'text/plain', 'pasted in the text');
+await p.waitForSelector('.note-file:has-text("in-body.txt")');
+await p.click('.note-edit button[type=submit]');
+await p.waitForSelector('.note-body');
+step('paste a file into the thread box and into the note text');
+
 // A timer from the options menu.
 await p.click('.pane.chat > .bar .icon-btn[aria-label="Note options"]');
 await p.click('dialog.sheet .action:has-text("Disappear after")');

@@ -114,7 +114,7 @@ function composer({ placeholder, maxlength, onSend, format = true, label, onFile
  * `refresh()` redraws from the latest record without touching what is being typed.
  * `shared` is set for a note shared in a chat: { where, nameOf(ik), canDeleteAll, onRemove(everyone) }.
  */
-export function noteView(N, id, { onBack, fresh = false, shared = null }) {
+export function noteView(N, id, { onBack, fresh = false, shared = null, files: sync = null }) {
   const head = h('header', { class: 'bar' });
   const page = h('div', { class: 'note-page' });
   const content = h('section', { class: 'note-content' });
@@ -132,9 +132,24 @@ export function noteView(N, id, { onBack, fresh = false, shared = null }) {
     if (file.size > MAX_FILE) return toast(`Files can be up to ${sizeLabel(MAX_FILE)}. This one is ${sizeLabel(file.size)}.`, 5000);
     if (!file.size) return toast('That file is empty.');
     toast('Encrypting…', 1500);
-    try { await N.addFile(id, await prepare(file)); toast('File kept with this note'); } catch (ex) { oops(ex); }
+    try {
+      const n = await N.addFile(id, await prepare(file));
+      toast('File kept with this note');
+      const f = n?.files[n.files.length - 1];
+      if (f && sync) sync.added(id, f);   // copied to our other devices
+    } catch (ex) { oops(ex); }
   }
+  // Pasting a picture or file into the thread box or the note's text keeps it with the note.
+  // Plain text pastes as usual.
+  const onPaste = (e) => {
+    const list = [...(e.clipboardData?.files || [])];
+    if (!list.length) return;
+    e.preventDefault();
+    if (shared) return toast('Shared notes cannot hold files yet. Send the file in the chat instead.', 4000);
+    (async () => { for (const f of list.slice(0, 10)) await addFile(f); })();
+  };
   const reply = composer({ placeholder: 'Add to thread', label: 'Add to thread', maxlength: NOTE_LIMITS.reply, onFile: shared ? undefined : addFile, onSend: async (t) => { await N.reply(id, t); page.scrollTop = page.scrollHeight; } });
+  reply.input.addEventListener('paste', onPaste);
 
   page.append(...[content, files, isList ? h('div', { class: 'note-list-wrap' }, items, addItem.form) : null, thread].filter(Boolean));
 
@@ -184,6 +199,7 @@ export function noteView(N, id, { onBack, fresh = false, shared = null }) {
 
   function renderFiles(n) {
     files.replaceChildren(...n.files.map((f) => storedFileBlock(f, () => N.readFile(id, f.id), {
+      onGet: sync?.canGet() ? () => sync.get(id, f.id) : null,
       onRemove: async () => { if (await confirmDialog('Remove this file?', 'It is deleted from this device.', 'Remove', true)) N.removeFile(id, f.id).catch(oops); },
     })));
     files.hidden = !n.files.length;
@@ -291,6 +307,7 @@ export function noteView(N, id, { onBack, fresh = false, shared = null }) {
     const body = n.kind === 'note' ? h('textarea', { class: 'note-editor', maxlength: NOTE_LIMITS.body, placeholder: shared ? 'Write something. Everyone in this chat can read and change it.' : 'Write something. Only you can read it.', 'aria-label': 'Note', value: n.body }) : null;
     const grow = () => { if (body) { body.style.height = 'auto'; body.style.height = Math.max(body.scrollHeight, 160) + 'px'; } };
     body?.addEventListener('input', grow);
+    body?.addEventListener('paste', onPaste);
     body?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && continueList(body)) e.preventDefault(); });
     const done = async () => {
       editing = false;

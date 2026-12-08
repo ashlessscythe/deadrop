@@ -87,6 +87,24 @@ await msg(a, 'the plan').locator('.file-act:has-text("Save")').waitFor();
 assert.equal(await saved(a, () => msg(a, 'the plan').locator('.file-act').click()), 'meet at nine');
 step('a file uploaded once opens on both devices');
 
+// A file kept with a private note on one device reaches the other and opens there.
+await a.click('.chat .bar .icon-btn >> nth=0');
+await a.click('button[aria-label="New chat, group, note or list"]');
+await a.click('dialog.sheet .action:has-text("New note")');
+await a.fill('.note-title-input', 'Keys');
+await a.click('.note-edit button[type=submit]');
+await a.waitForSelector('.note-body, .note-title');
+await a.setInputFiles('.pane.chat > .composer .attach input[type=file]', { name: 'key.txt', mimeType: 'text/plain', buffer: Buffer.from('the key') });
+await a.waitForSelector('.note-file:has-text("key.txt") .file-act:has-text("Save")');
+await unlock(b, B);
+await b.click('.notes-row', { timeout: 30000 });
+await b.click('.notes-list .contact:has-text("Keys")');
+await b.waitForSelector('.note-file:has-text("key.txt") .file-act:has-text("Save")', { timeout: 30000 });
+assert.equal(await saved(b, () => b.click('.note-file .file-act:has-text("Save")')), 'the key');
+step('a file kept with a note on one device opens on the other');
+await unlock(a, A);
+await a.click('.contact:has-text("Carol")');
+
 // A group made on one device shows on the other, which can post in it.
 await a.click('.chat .bar .icon-btn >> nth=0');
 await a.click('button[aria-label="New chat, group, note or list"]');
