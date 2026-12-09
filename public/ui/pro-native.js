@@ -17,10 +17,10 @@ export async function showProSheet(why) {
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     if (isPro()) {
       const viaKey = !viaAppStore() && P?.isPro();
-      body.replaceChildren(
+      body.replaceChildren(...[
         h('p', {}, 'Deadrop Pro is on. Thank you for supporting Deadrop!'),
         h('ul', { class: 'muted small pro-perks' }, PERKS.map((x) => h('li', {}, x))),
-        viaKey ? h('button', { class: 'btn', type: 'button', onclick: async () => { await P.remove(); draw(); } }, 'Remove key from this device') : null);
+        viaKey ? h('button', { class: 'btn', type: 'button', onclick: async () => { await P.remove(); draw(); } }, 'Remove key from this device') : null].filter(Boolean));
       return;
     }
     const [product, country] = await Promise.all([store.product(), store.storefront()]);
@@ -40,14 +40,15 @@ export async function showProSheet(why) {
       restore.disabled = false; err.textContent = 'No earlier Deadrop Pro purchase was found for this Apple ID.';
     } }, 'Restore purchase');
 
-    body.replaceChildren(
+    // replaceChildren() turns null into the text "null", so drop the parts that are off.
+    body.replaceChildren(...[
       why ? h('p', { class: 'why' }, why) : null,
       h('p', {}, 'One purchase, yours to keep. Deadrop Pro adds:'),
       h('ul', { class: 'small pro-perks' }, PERKS.map((x) => h('li', {}, x))),
       h('p', { class: 'muted small' }, FREE),
       buy, restore, err,
       P ? keyBox() : null,
-      P && country === 'USA' ? await webLink() : null);
+      P && country === 'USA' ? await webLink() : null].filter(Boolean));
   }
 
   function keyBox() {
