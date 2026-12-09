@@ -158,11 +158,14 @@ assert.deepEqual(await p.next(), { t: 'ok', rid });
 p.ws.close();
 await p.closed;
 assert.equal((await post(sid2, ptok, new Uint8Array([9]))).status, 202);
+// A quiet delivery (receipts) is stored and delivered the same way; it just skips the push.
+assert.equal((await fetch(`${base}/relay/v1/send?quiet`, { method: 'POST', body: concat(unb64u(sid2), unb64u(ptok), new Uint8Array([10])) })).status, 202);
 const p2 = connect(sid2);
 await p2.open;
 p2.send({ t: 'auth', token: token2 });
 assert.deepEqual(await p2.next(), { t: 'ready' });
 assert.equal(unb64u((await p2.next()).d)[0], 9);
+assert.equal(unb64u((await p2.next()).d)[0], 10);
 p2.send({ t: 'push-clear', rid: ++rid });
 assert.deepEqual(await p2.next(), { t: 'ok', rid });
 p2.send({ t: 'push-clear', rid: ++rid });

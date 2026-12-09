@@ -32,6 +32,8 @@ const MAX_GROUPS = 200;
 const MAX_INTROS = 64;              // most introduction invites waiting at once
 const INTRO_RETRY = 86400e3;        // offer a fresh introduction if one is still unanswered after a day
 const INTRO_REPLACE = 60e3;         // an unconfirmed introduced session may be replaced after this long
+// Payloads the recipient should not be notified about: the relay is asked to deliver them without a push.
+const QUIET = new Set(['rcpt']);
 export const TTL_CHOICES = [0, 300, 3600, 86400, 604800];
 export const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -1024,7 +1026,9 @@ export class Messenger extends EventTarget {
       if (!p) continue;
       const { state, wire } = C.ratchetEncrypt(s.ratchet, pack(p));
       s.ratchet = state;
-      ops.push(this.#outboxOp({ id: contact.id, peer: s.peer }, concat(Uint8Array.of(C.TYPE_MESSAGE), wire), msgId, conv));
+      const op = this.#outboxOp({ id: contact.id, peer: s.peer }, concat(Uint8Array.of(C.TYPE_MESSAGE), wire), msgId, conv);
+      if (QUIET.has(p.t)) op.value.quiet = true;
+      ops.push(op);
     }
     return ops;
   }
@@ -1102,7 +1106,7 @@ export class Messenger extends EventTarget {
     let retry = false;
     try {
       for (const [key, e] of await this.#store.entries('outbox')) {
-        const status = await postMessage(e.relay, e.sid, e.tok, e.wire);
+        const status = await postMessage(e.relay, e.sid, e.tok, e.wire, !!e.quiet);
         if (status === 0 || status === 429 || status >= 500) { retry = true; break; }   // offline, busy or full: keep order, try later
         await this.#store.del('outbox', key);
         if (e.msgId) await this.#locked(() => (e.conv ? this.#settle(e.conv, e.msgId, status === 202) : this.#setStatus(e.cid, e.msgId, status === 202 ? 'sent' : 'failed')));

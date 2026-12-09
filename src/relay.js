@@ -8,6 +8,7 @@
 //   GET  /relay/v1/ws           owner WebSocket; mailbox id in Sec-WebSocket-Protocol ("deadrop.<sid>")
 //   POST /relay/v1/bundle       body = sid(16) | tok(16): the encrypted invite bundle published under a token
 //   POST /relay/v1/send         body = sid(16) | tok(16) | ciphertext: deliver one message
+//                               ("?quiet": deliver without a push, for read/delivery receipts)
 //   POST /relay/v1/blob/put     body = sid(16) | tok(16) | blob id(16) | chunk index(4) | ciphertext: store one file chunk
 //   POST /relay/v1/blob/get     body = sid(16) | blob id(16) | chunk index(4): fetch one file chunk
 //   GET  /relay/v1/push/key     the relay's VAPID public key (base64url), for Web Push subscriptions
@@ -126,7 +127,7 @@ export default {
     if (body.length > MAX_MESSAGE + 32) return reply(413);
     // 429 is "busy, try later" to the apps: they keep the message and retry (build 16 included).
     if (!(await allowed(env.SENDER_LIMIT, tok)) || !(await allowed(env.MAILBOX_LIMIT, 'send:' + sid))) return reply(429);
-    return reply(await mailbox(sid).deliver(tok, body.slice(32), url.origin));
+    return reply(await mailbox(sid).deliver(tok, body.slice(32), url.origin, url.searchParams.has('quiet')));
   },
 };
 
@@ -216,8 +217,12 @@ export class Mailbox extends DurableObject {
     return this.#q;
   }
 
-  /** Store one ciphertext and push it to the owner if connected. Resolves to an HTTP status. */
-  async deliver(tok, body, relayOrigin) {
+  /**
+   * Store one ciphertext and hand it to the owner's socket. Pushes the owner's device unless `quiet`
+   * (the sender's app marks receipts quiet: nobody wants a notification because a message was read).
+   * Resolves to an HTTP status.
+   */
+  async deliver(tok, body, relayOrigin, quiet = false) {
     const store = this.ctx.storage;
     if (!(await store.get('t:' + tok))) return 404;
     const q = await this.#queue();
@@ -236,7 +241,7 @@ export class Mailbox extends DurableObject {
     // Not awaited: the sender must not be able to tell from timing whether the owner is offline.
     // A socket can look open while its device is asleep (a phone suspends a backgrounded app before its
     // close frame goes out), so a message handed to a socket still gets a push if it is not acknowledged soon.
-    this.ctx.waitUntil(live ? this.#pushIfUnacked(seqKey(id), relayOrigin) : this.#push(relayOrigin));
+    if (!quiet) this.ctx.waitUntil(live ? this.#pushIfUnacked(seqKey(id), relayOrigin) : this.#push(relayOrigin));
     return 202;
   }
 
