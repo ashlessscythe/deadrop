@@ -10,7 +10,7 @@ import { h, icon, haptic } from './dom.js';
 const HOLD_MS = 380;
 const SLOP = 10;        // px a finger may wander before the hold counts as a scroll
 const MOUSE_START = 6;  // px a mouse moves before a press becomes a drag
-const EDGE = 56;        // px from the scroller's top or bottom that scrolls it while dragging
+const EDGE = 80;        // px from the list's visible top or bottom that scrolls it while dragging
 
 let active = false;
 /** True while a note is being dragged (the index waits to redraw until it is dropped). */
@@ -22,7 +22,14 @@ export const dragging = () => active;
  */
 export function wireDrag(list, opts) {
   let g = null;   // the gesture in progress
-  const scroller = () => list.closest('.note-page') || list;
+  // Whichever box actually scrolls: the list itself, or the page around it.
+  const scroller = () => {
+    for (let el = list; el && el !== document.body; el = el.parentElement) {
+      const o = getComputedStyle(el).overflowY;
+      if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el;
+    }
+    return list.closest('.note-page') || list;
+  };
 
   const rowAt = (t) => t?.closest?.('[data-id]');
   const clear = () => {
@@ -74,9 +81,16 @@ export function wireDrag(list, opts) {
 
   function edgeScroll() {
     const sc = scroller(), r = sc.getBoundingClientRect();
-    const top = g.y - r.top, bottom = r.bottom - g.y;
-    const v = top < EDGE ? -(EDGE - top) / 4 : bottom < EDGE ? (EDGE - bottom) / 4 : 0;
-    if (v) { sc.scrollTop += v; place(); }
+    // The glass bar floats over the top of the list: the edge that scrolls up starts below it.
+    const bar = list.closest('.pane')?.querySelector(':scope > .bar');
+    const visTop = Math.max(r.top, bar ? bar.getBoundingClientRect().bottom : r.top);
+    const top = g.y - visTop, bottom = r.bottom - g.y;
+    const speed = (d) => Math.min(18, 2 + ((EDGE - Math.max(d, 0)) / EDGE) * 16);   // faster the closer to the edge
+    const v = top < EDGE ? -speed(top) : bottom < EDGE ? speed(bottom) : 0;
+    if (!v) return;
+    const before = sc.scrollTop;
+    sc.scrollTop += v;
+    if (sc.scrollTop !== before) place();
   }
 
   function end() {
