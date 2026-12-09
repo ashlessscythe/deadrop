@@ -509,13 +509,13 @@ function syncComposer() {
 }
 
 function fillLockbar(lockbar, c, why) {
-  lockbar.replaceChildren(h('span', {}, why.text),
+  lockbar.replaceChildren(...[h('span', {}, why.text),
     why.reconnect ? h('button', { class: 'btn primary', type: 'button', onclick: () => showAdd() }, 'Add a contact') : null,
     why.join ? h('div', { class: 'row' },
       h('button', { class: 'btn primary', type: 'button', onclick: () => M.joinGroup(c.id).catch((ex) => toast(ex.message)) }, 'Join'),
       h('button', { class: 'btn danger', type: 'button', onclick: async () => {
         if (await confirmDialog('Decline this group?', 'The group is removed from this device and its members are told you left.', 'Decline', true)) M.deleteGroup(c.id).catch((ex) => toast(ex.message));
-      } }, 'Decline')) : null);
+      } }, 'Decline')) : null].filter(Boolean));
 }
 
 function renderChatHead() {
