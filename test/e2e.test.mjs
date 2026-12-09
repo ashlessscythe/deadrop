@@ -14,7 +14,10 @@ async function user(name, pass) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`${name}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
-  await page.goto(base);
+  await page.goto(base);   // a first visit to the site root shows the welcome page first
+  await page.waitForSelector('.welcome');
+  for (const href of ['/about/', '/privacy/', '/support/']) assert.equal(await page.locator(`.welcome a[href="${href}"]`).count(), 1, `welcome links ${href}`);
+  await page.click('text=Open Deadrop in this browser');
   await page.fill('#name', name);
   await page.fill('#pass1', pass);
   await page.fill('#pass2', pass);
@@ -41,6 +44,14 @@ await alice.page.waitForSelector('.qr svg');
 await alice.page.click('text=Copy link');
 const link = await alice.page.evaluate(() => navigator.clipboard.readText());
 assert.match(link, /#i=[A-Za-z0-9_-]{87}$/);
+{ // An invite link opened by someone new skips the welcome page and goes straight to setup, as it always has.
+  const ctx = await browser.newContext();
+  const p = await ctx.newPage();
+  await p.goto(link);
+  await p.waitForSelector('#name');
+  assert.equal(await p.locator('.welcome').count(), 0, 'invite links skip the welcome page');
+  await ctx.close();
+}
 await bob.page.click('.empty .btn');
 await bob.page.click('.tab[data-tab=scan]');
 await bob.page.fill('input[type=url]', link);

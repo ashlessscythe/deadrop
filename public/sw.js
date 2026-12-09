@@ -1,4 +1,4 @@
-const CACHE = 'deadrop-v21';
+const CACHE = 'deadrop-v22';
 const ASSETS = ['./', './style.css', './app.js', './core/bytes.js', './core/crypto.js', './core/store.js', './core/transport.js', './core/messenger.js', './ui/dom.js', './ui/fx.js', './ui/vault.js', './ui/push.js', './ui/update.js', './ui/gestures.js', './ui/vault.css', './core/push.js', './core/platform.js', './core/backup.js', './core/groups.js', './core/threads.js', './ui/groups.js', './ui/groups.css', './core/files.js', './ui/files.js', './ui/files.css', './ui/pro.js', './pro-line.js', './pro-line.css', './core/format.js', './ui/format.js', './core/notes.js', './ui/notes.js', './ui/notes-drag.js', './ui/morph.js', './core/link.js', './ui/devices.js',
   './vendor/noble.js', './vendor/qr.js', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });

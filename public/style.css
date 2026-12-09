@@ -741,3 +741,8 @@ html[data-font] .composer textarea { font-size: max(16px, calc(1em * var(--font-
 .font-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--glow-accent); }
 .font-card.locked { opacity: 0.72; }
 .font-card .pro-tag { margin-left: 0.35rem; padding: 0 0.25rem; border: 1px solid currentColor; border-radius: 3px; font-size: 0.56rem; }
+
+/* First-visit welcome at the site root (app.js showWelcome) */
+.welcome-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.1rem; margin-top: 0.25rem; }
+.welcome-links a { color: var(--muted); }
+.welcome-links a:hover { color: var(--text); }

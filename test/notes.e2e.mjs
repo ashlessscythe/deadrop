@@ -13,7 +13,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, pe
 const p = await ctx.newPage();
 p.on('pageerror', (e) => problems.push(e.message));
 p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
-await p.goto(base);
+await p.goto(base + '/?app');
 await p.fill('#name', 'Alice'); await p.fill('#pass1', 'device passphrase'); await p.fill('#pass2', 'device passphrase');
 await p.click('button[type=submit]');
 await p.waitForSelector('.shell');

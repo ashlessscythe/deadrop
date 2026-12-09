@@ -14,7 +14,7 @@ async function context(name) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`${name}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
-  await page.goto(base);
+  await page.goto(base + '/?app');
   return page;
 }
 async function user(name) {

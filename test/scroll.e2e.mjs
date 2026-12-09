@@ -12,7 +12,7 @@ const step = (s) => console.log('ok  ' + s);
 async function user(name, pass) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
-  await page.goto(base);
+  await page.goto(base + '/?app');
   await page.fill('#name', name);
   await page.fill('#pass1', pass);
   await page.fill('#pass2', pass);

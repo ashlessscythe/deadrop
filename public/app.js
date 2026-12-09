@@ -36,6 +36,9 @@ const ui = { notes: null, notesView: null, notesState: notesUi.indexState(), cha
 // ---------- boot ----------
 
 async function boot() {
+  // Plain visit to the site root: no invite, Pro link or ?app. pro-line.js may already have cleared a #pro hash.
+  const opened = new URL(performance.getEntriesByType?.('navigation')[0]?.name || location.href);
+  const bare = !location.hash && !location.search && !opened.hash && !opened.search;
   if (/^#i=/.test(location.hash)) {
     pendingInvite = location.href;
     history.replaceState(null, '', location.pathname);   // keep the invite secret out of the address bar and history
@@ -63,7 +66,7 @@ async function boot() {
   }
   if (!window.indexedDB || !window.crypto?.getRandomValues) return screen(h('div', { class: 'card' }, logo(), h('h1', {}, 'This browser is not supported'), h('p', { class: 'muted' }, 'Deadrop needs IndexedDB and Web Crypto. Private browsing windows often disable them.')));
   try {
-    if (!(await Messenger.exists())) return pendingInvite && appleMobile() ? showGetApp() : showSetup();
+    if (!(await Messenger.exists())) return pendingInvite && appleMobile() ? showGetApp() : bare && browserTab() ? showWelcome() : showSetup();
     // A device you chose to trust opens straight away, until its time runs out or you lock it.
     const trusted = await vaultUi.tryTrusted();
     if (trusted) {
@@ -86,6 +89,35 @@ function appleMobile() {
   if (native || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return false;
   const ua = navigator.userAgent;
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+/** A normal browser tab: not the iOS/Android/Mac app and not the installed home-screen web app. */
+function browserTab() {
+  return !native && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone;
+}
+
+// First visit to the site root in a browser, with nothing on this device yet: say what Deadrop is before asking
+// for a name and passphrase. Anyone with Deadrop already set up here, the apps, the installed web app, and every
+// invite, Pro or ?app link skip it and open exactly as before.
+let welcomed = false;
+function showWelcome() {
+  welcomed = true;
+  screen(h('div', { class: 'card welcome' },
+    logo(),
+    h('h1', {}, 'Deadrop'),
+    h('p', { class: 'lead' }, 'A private messenger with no account, phone number or email.'),
+    h('ul', { class: 'points' },
+      h('li', {}, 'Messages, photos and files are end-to-end encrypted. The relay only passes along scrambled data.'),
+      h('li', {}, 'Your keys and chats are created and kept on your device, locked by a passphrase only you know.'),
+      h('li', {}, 'You add people by scanning their QR code or opening their invite link.'),
+      h('li', {}, 'Group chats, shared notes and lists, and linking your other devices.')),
+    h('button', { class: 'btn primary block', type: 'button', onclick: () => showSetup() }, 'Open Deadrop in this browser'),
+    h('a', { class: 'btn block', href: APP_STORE, rel: 'noopener' }, 'Get the iPhone and iPad app'),
+    h('nav', { class: 'welcome-links small', 'aria-label': 'About Deadrop' },
+      h('a', { href: '/about/' }, 'About'),
+      h('a', { href: '/privacy/' }, 'Privacy'),
+      h('a', { href: '/support/' }, 'Support'),
+      h('a', { href: 'https://github.com/ashlessscythe/deadrop', rel: 'noopener' }, 'Source code'))));
 }
 
 // Someone opened an invite in the iPhone or iPad browser with no Deadrop here. When the app is installed, iOS
@@ -136,7 +168,8 @@ function showSetup() {
     err, btn,
     // Other ways to start (for example restoring an encrypted backup) come from ui/vault.js.
     vaultUi.setupExtras({ onRestored: async (store) => { M = await Messenger.fromStore(store); showMain(); } }),
-    devicesUi.setupLinkButton({ qrSvg: qrFor, onLinked: async (store) => { M = await Messenger.fromStore(store); showMain(); } }));
+    devicesUi.setupLinkButton({ qrSvg: qrFor, onLinked: async (store) => { M = await Messenger.fromStore(store); showMain(); } }),
+    welcomed ? h('button', { class: 'btn link', type: 'button', onclick: () => showWelcome() }, 'What is Deadrop?') : null);
   screen(form);
   name.focus();
 }

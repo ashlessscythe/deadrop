@@ -15,7 +15,7 @@ async function page() {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|camera|getUserMedia|NotAllowed|NotFound/i.test(m.text())) problems.push(m.text()); });
-  await p.goto(base);
+  await p.goto(base + '/?app');
   return p;
 }
 
