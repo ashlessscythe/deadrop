@@ -14,6 +14,7 @@ import { attachButton, showSendFile, fileBlock } from './ui/files.js';
 import { rich, plain, formatBar, continueList } from './ui/format.js';
 import { Notes, chatKey } from './core/notes.js';
 import * as notesUi from './ui/notes.js';
+import * as notesDrag from './ui/notes-drag.js';
 import { morphAll, morphEnabled, setMorphEnabled } from './ui/morph.js';
 import { MAX_FILE, sizeLabel } from './core/files.js';
 import { replyLinks, place, threadsOf, threadMembers } from './core/threads.js';
@@ -30,7 +31,7 @@ let M = null;               // unlocked Messenger
 let pendingInvite = null;   // invite link the app was opened with
 let N = null;               // private notes and lists of the unlocked vault (core/notes.js)
 let formatOpen = false;    // the format bar stays open across chats once shown
-const ui = { notes: null, notesView: null, chat: null, thread: null, threadPeer: null, fresh: new Set(), msgs: [], editing: null, replyTo: null, replyThread: false, els: {} };
+const ui = { notes: null, notesView: null, notesState: notesUi.indexState(), chat: null, thread: null, threadPeer: null, fresh: new Set(), msgs: [], editing: null, replyTo: null, replyThread: false, els: {} };
 
 // ---------- boot ----------
 
@@ -192,6 +193,11 @@ function showMain() {
   root.replaceChildren(shell);
   N = new Notes(M.store, notesChanged);
   N.me = M.me;
+  N.onFolders = (rec, remote) => {
+    if (!remote) M.syncFolders(rec).catch(() => {});
+    renderList();
+    if (ui.notes === 'index') renderNotes();
+  };
   const notesReady = N.load().then(() => renderList()).catch(() => toast('Your notes could not be read.'));
   // Shared notes in chats (docs/SHARED-NOTES.md): from the chat, or from another of our devices.
   M.addEventListener('shared-note', (e) => {
@@ -213,6 +219,7 @@ function showMain() {
     if ([...THEMES, ...PRO_THEMES].some(([t]) => t === id) && (!isProTheme(id) || isPro())) applyTheme(id);
   });
   M.addEventListener('note-sync', (e) => N?.applyRemote(e.detail.note, e.detail.removed).catch(() => {}));   // from another of our devices
+  M.addEventListener('note-folders', (e) => { notesReady.then(() => N.applyFolders(e.detail.folders)).catch(() => {}); });   // docs/SYNC.md, O8
   // A note's file from another of our devices, or a request for one we have.
   M.addEventListener('note-file', (e) => {
     const { note, f, c, chat } = e.detail;
@@ -301,7 +308,7 @@ function renderList() {
 
 function drawList() {
   const contacts = [...M.contacts.values(), ...M.groups.values()].sort((a, b) => (b.last?.ts || b.createdAt) - (a.last?.ts || a.createdAt));
-  const notesRow = N ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotes()) : null;
+  const notesRow = N ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotesTop()) : null;
   if (!contacts.length) {
     ui.els.list.replaceChildren(notesRow || '', h('li', { class: 'empty' },
       h('p', { class: 'empty-title' }, 'No contacts yet'),
@@ -881,7 +888,7 @@ function showNew() {
     act('Add a contact', () => showAdd()),
     [...M.contacts.values()].some(usable) ? act('New group', () => showNewGroup(M, { onCreated: openChat })) : null,
     notesUi.newChoices(() => s.close(), newNote),
-    N?.list().length ? act('All notes & lists', () => openNotes()) : null));
+    N?.list().length || N?.folders().length ? act('All notes & lists', () => openNotesTop()) : null));
 }
 
 // ---------- private notes and lists (ui/notes.js) ----------
@@ -896,21 +903,25 @@ function openNotes(id = null, fresh = false, from = null) {
   renderNotes(fresh);
 }
 
-async function newNote(kind) {
-  try { const n = await N.create(kind); openNotes(n.id, true); } catch (ex) { toast(ex.message); }
+/** The notes index at its top level, nothing selected. */
+function openNotesTop() { ui.notesState = notesUi.indexState(); openNotes(); }
+
+async function newNote(kind, folder = null) {
+  try { const n = await N.create(kind, { folder }); openNotes(n.id, true); } catch (ex) { toast(ex.message); }
 }
 
 function renderNotes(fresh = false) {
   const { chat } = ui.els;
   if (ui.notes === 'index' || !N.get(ui.notes)) {
     ui.notes = 'index'; ui.notesView = null;
-    chat.replaceChildren(...notesUi.notesIndex(N, { onOpen: (id) => openNotes(id), onNew: newNote, onBack: closeChat }));
+    if (notesDrag.dragging()) return;   // drawn again once the note is dropped
+    chat.replaceChildren(...notesUi.notesIndex(N, ui.notesState, { onOpen: (id) => openNotes(id), onNew: newNote, onBack: closeChat, redraw: () => { if (ui.notes === 'index') renderNotes(); } }));
     morphAll(chat);
     return;
   }
   const n = N.get(ui.notes);
   const cid = n.chat ? M.cidOfChat(n.chat) : null;
-  const back = cid ? () => openChat(cid) : () => openNotes();
+  const back = cid ? () => openChat(cid) : () => { ui.notesState.folder = N.folderOf(N.get(n.id)); openNotes(); };
   const v = notesUi.noteView(N, ui.notes, { fresh, onBack: back, shared: n.chat ? sharedOpts(n, cid, back) : null, files: noteFileSync });
   ui.notesView = { id: ui.notes, ...v };
   chat.replaceChildren(...v.els);

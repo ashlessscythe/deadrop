@@ -11,7 +11,7 @@
 
 import { seal, open, deriveKek } from './crypto.js';
 import { x25519 } from '../vendor/noble.js';
-import { backupNote, NOTE_PREFIX, NOTE_LIMITS } from './notes.js';
+import { backupNote, pickFolders, NOTE_PREFIX, NOTE_LIMITS, FOLDERS_KEY } from './notes.js';
 import { utf8, fromUtf8, concat, pack, unpack, randomBytes, equal, b64u, unb64u } from './bytes.js';
 
 export const BACKUP_KDF = { m: 65536, t: 3, p: 1 };   // Argon2id: 64 MiB, 3 passes (the vault uses 32 MiB)
@@ -137,7 +137,7 @@ export function assertNoSessionFields(value, depth = 0) {
 
 /**
  * The one place that decides what a backup holds. `src` is
- * { identity, profile, settings, contacts: [record], messages: [[key, record]], groups: [[key, record]], notes?: [record] }
+ * { identity, profile, settings, contacts: [record], messages: [[key, record]], groups: [[key, record]], notes?: [record], folders? }
  * with full records from storage (export) or from a decrypted file (restore). The result is rebuilt
  * from the allow-list above; anything else in `src` is left behind.
  */
@@ -188,17 +188,22 @@ export function backupContents(src, exportedAt = Date.now()) {
     noteIds.add(n.id);
     out.notes.push(n);
   }
+  // Folders for private notes (1.5; older apps leave the field behind, older files have none).
+  if (src.folders !== undefined && src.folders !== null) {
+    try { out.folders = pickFolders(src.folders); } catch { bad('the note folders are damaged'); }
+  }
   assertNoSessionFields(out);
   return out;
 }
 
 /** Read everything a backup may draw on from an unlocked Store. */
 export async function readForBackup(store) {
-  const [identity, profile, settings, contacts, messages, groups, notes] = await Promise.all([
+  const [identity, profile, settings, contacts, messages, groups, notes, folders] = await Promise.all([
     store.get('kv', 'identity'), store.get('kv', 'profile'), store.get('kv', 'settings'),
     store.entries('contacts'), store.entries('messages'), store.entries('kv', 'group:'), store.entries('kv', NOTE_PREFIX),
+    store.get('kv', FOLDERS_KEY),
   ]);
-  return { identity, profile, settings, contacts: contacts.map(([, c]) => c), messages, groups, notes: notes.map(([, n]) => n) };
+  return { identity, profile, settings, contacts: contacts.map(([, c]) => c), messages, groups, notes: notes.map(([, n]) => n), folders: folders ?? undefined };
 }
 
 // ---------- file format ----------
@@ -269,6 +274,7 @@ export function restoreOps(contents, relayOrigin, now = Date.now()) {
     { store: 'kv', key: 'mailbox', value: { relay: relayOrigin, sid: randomBytes(16), token: randomBytes(32) } },
   ];
   for (const [key, group] of c.groups) ops.push({ store: 'kv', key, value: group });
+  if (c.folders) ops.push({ store: 'kv', key: FOLDERS_KEY, value: c.folders });
   for (const note of c.notes) {
     if (note.expiresAt !== undefined && note.expiresAt <= now) continue;   // its timer ran out while it sat in the backup
     ops.push({ store: 'kv', key: NOTE_PREFIX + note.id, value: note });

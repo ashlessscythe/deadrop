@@ -438,6 +438,7 @@ export class Messenger extends EventTarget {
       if (cid) this.#emit('shared-note', { cid, chat: p.chat, from: this.#me(), own: true, n: p.n, del: p.del });
     }
     else if (p?.t === 'note') this.#emit('note-sync', { note: p.n, removed: typeof p.del === 'string' ? p.del : null });
+    else if (p?.t === 'nfolders' && p.f && typeof p.f === 'object') this.#emit('note-folders', { folders: p.f });
     else if (p?.t === 'nfile' && ID_RE.test(p.note) && ID_RE.test(p.f?.id) && ID_RE.test(p.c?.id) && p.c.key instanceof Uint8Array && p.c.key.length === 32
       && Number.isInteger(p.f.size) && p.f.size > 0 && p.f.size <= F.MAX_FILE && p.c.n === F.chunkCount(p.f.size)) {
       this.#emit('note-file', { note: p.note, f: p.f, c: { id: p.c.id, key: p.c.key, n: p.c.n } });
@@ -504,6 +505,12 @@ export class Messenger extends EventTarget {
   syncNote(note, removedId) {
     if (!this.#ownDevices.length) return Promise.resolve();
     return this.#locked(() => this.#syncOut(removedId ? { t: 'note', del: removedId } : { t: 'note', n: backupNote(note) }));
+  }
+
+  /** The folders of private notes, whole, to our other devices (docs/SYNC.md, O8). */
+  syncFolders(record) {
+    if (!this.#ownDevices.length) return Promise.resolve();
+    return this.#locked(() => this.#syncOut({ t: 'nfolders', f: record }));
   }
 
   /** True when this device has other devices linked to it. */
