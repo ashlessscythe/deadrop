@@ -13,7 +13,7 @@ const opts = { method: 'POST', headers: { 'Content-Type': 'application/octet-str
  */
 export async function postMessage(relay, sid, tok, bytes, quiet = false) {
   try {
-    return (await fetch(`${relay}/relay/v1/send${quiet ? '?quiet' : ''}`, { ...opts, body: concat(unb64u(sid), unb64u(tok), bytes) })).status;
+    return (await fetch(relay + (quiet ? '/relay/v1/send?quiet' : '/relay/v1/send'), { ...opts, body: concat(unb64u(sid), unb64u(tok), bytes) })).status;
   } catch { return 0; }
 }
 
