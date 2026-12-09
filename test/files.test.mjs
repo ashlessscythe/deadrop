@@ -75,3 +75,24 @@ test('file names are made safe', () => {
 });
 
 console.log(`\n${n} tests passed`);
+
+test('a shared copy is only fetched from our own relay or a linked device\'s', () => {
+  const self = { relay: 'https://deadrop.example', sid: 'S'.repeat(22) };
+  const ours = [self.relay, 'https://other-device.example'];
+  const sid = 'A'.repeat(22);
+  // No `at`: the copy is in our own mailbox.
+  assert.deepEqual(F.copySource(undefined, self, ours), self);
+  // `at` names our own mailbox: always our relay, whatever origin it gives.
+  assert.deepEqual(F.copySource({ relay: 'https://attacker.example', sid: self.sid }, self, ours), self);
+  // A linked device's mailbox on our relay, or on that device's relay.
+  assert.deepEqual(F.copySource({ relay: self.relay, sid }, self, ours), { relay: self.relay, sid });
+  assert.deepEqual(F.copySource({ relay: 'https://other-device.example', sid }, self, ours), { relay: 'https://other-device.example', sid });
+  // Anywhere else (a server the sender runs, look-alike origins): gone, never fetched.
+  for (const relay of ['https://attacker.example', 'https://deadrop.example.attacker.example', 'http://deadrop.example', 'https://deadrop.example:444', undefined]) {
+    assert.equal(F.copySource({ relay, sid }, self, ours), null, String(relay));
+  }
+  // parseMeta still only checks shape: authorising the origin is copySource's job.
+  const meta = F.parseMeta({ id: sid, key: new Uint8Array(32), size: 10, n: F.chunkCount(10), name: 'a', type: 'text/plain', at: { relay: 'https://attacker.example', sid } });
+  assert.equal(meta.at.relay, 'https://attacker.example');
+  assert.equal(F.copySource(meta.at, self, ours), null);
+});
