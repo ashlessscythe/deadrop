@@ -7,10 +7,13 @@ import { native } from './platform.js';
 // up in any URL-level log on the way.
 const opts = { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' };
 
-/** Deliver one ciphertext. Resolves to the HTTP status, or 0 when the network failed. */
-export async function postMessage(relay, sid, tok, bytes) {
+/**
+ * Deliver one ciphertext. `quiet` asks the relay not to push the recipient (receipts). Resolves to the
+ * HTTP status, or 0 when the network failed.
+ */
+export async function postMessage(relay, sid, tok, bytes, quiet = false) {
   try {
-    return (await fetch(`${relay}/relay/v1/send`, { ...opts, body: concat(unb64u(sid), unb64u(tok), bytes) })).status;
+    return (await fetch(`${relay}/relay/v1/send${quiet ? '?quiet' : ''}`, { ...opts, body: concat(unb64u(sid), unb64u(tok), bytes) })).status;
   } catch { return 0; }
 }
 
