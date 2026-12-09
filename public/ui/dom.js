@@ -9,6 +9,18 @@ export const THEMES = [['neon', 'Neon'], ['matrix', 'Matrix'], ['synthwave', 'Sy
 // message ever depends on it, and the free themes above stay free. ProLine (pro-line.js) holds the key state.
 export const PRO_THEMES = [['blackout', 'Blackout'], ['toxic', 'Toxic'], ['glacier', 'Glacier'], ['bloodmoon', 'Blood Moon'], ['vapor', 'Vapor'], ['circuit', 'Circuit']];
 export const BACKDROPS = [['', 'Theme default'], ['rain', 'Digital rain'], ['stars', 'Starfield'], ['snow', 'Snow'], ['embers', 'Embers'], ['fireflies', 'Fireflies']];
+// Message font (Settings > Font). '' = the theme's own font. Free ones first; `pro` ones need Deadrop Pro.
+// Every file is a bundled OFL font in public/fonts (the CSP allows fonts from 'self' only). style.css maps data-font to --font.
+export const FONTS = [
+  ['', 'Theme font', 'free', ''], ['jetbrains', 'JetBrains Mono', 'console', ''], ['vt323', 'Retro Terminal', 'console', ''], ['comic', 'Comic Neue', 'fun', ''],
+  ['fira', 'Fira Code', 'console', 'pro'], ['geist', 'Geist Mono', 'console', 'pro'], ['martian', 'Martian Mono', 'console', 'pro'], ['redhat', 'Red Hat Mono', 'console', 'pro'],
+  ['caveat', 'Caveat', 'fun', 'pro'], ['dancing', 'Dancing Script', 'fun', 'pro'], ['shantell', 'Shantell Sans', 'fun', 'pro'],
+];
+const fontInfo = (id) => FONTS.find(([f]) => f === id);
+export const isProFont = (id) => fontInfo(id)?.[3] === 'pro';
+/** The font in use: a Pro font only while Pro is on (the choice is kept, so it comes back with the key). */
+export const currentFont = () => { const f = pref('deadrop-font') || ''; return fontInfo(f) && (!isProFont(f) || isPro()) ? f : ''; };
+export function setFont(id) { setPref('deadrop-font', id); applyTheme(currentTheme(), false); }
 export const BUBBLES = [['', 'Classic'], ['round', 'Round'], ['sharp', 'Sharp'], ['terminal', 'Terminal'], ['glass', 'Glass']];
 const pref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } };
@@ -30,6 +42,8 @@ export function applyTheme(id, save = true) {
   const pro = isPro(), fx = pref('deadrop-backdrop') || '', bub = pref('deadrop-bubble') || '';
   if (pro && BACKDROPS.some(([b]) => b && b === fx)) root.dataset.fx = fx; else delete root.dataset.fx;
   if (pro && BUBBLES.some(([b]) => b && b === bub)) root.dataset.bubble = bub; else delete root.dataset.bubble;
+  const font = currentFont();
+  if (font) root.dataset.font = font; else delete root.dataset.font;
   const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
   for (const m of document.querySelectorAll('meta[name="theme-color"]')) { m.removeAttribute('media'); m.content = bg; }
   refreshFx(fxEnabled());
