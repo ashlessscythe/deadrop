@@ -18,13 +18,20 @@
 // and timer `x` last changed), `at` on each item and reply, `by` on each reply, and `gone` (deleted items and
 // replies, and removed files). Files travel as names; each person gets the bytes as their own copy. Only the person who made one, or a group's admin, deletes it for
 // everyone; anyone can remove it from their own devices (`hidden`).
+//
+// FOLDERS (1.5) sort private notes: a private note may carry `folder: <folder id>`. The folders themselves
+// are one kv record, `note-folders` = { list: [{ id, name, createdAt, at }], gone: [{ id, at }] }, kept in
+// backups and sent whole to our other devices (docs/SYNC.md, O8), where the later change of each folder wins
+// and a deletion beats any change made before it. A note whose folder is not (or no longer) there shows at
+// the top level. Shared notes are never in a folder. Older apps drop the `folder` field and the record.
 
 import { b64u, randomBytes, pack } from './bytes.js';
 import * as F from './files.js';
 import { isIk, isGid } from './groups.js';
 
 export const NOTE_PREFIX = 'note:';
-export const NOTE_LIMITS = { notes: 5000, title: 200, body: 20000, items: 500, item: 1000, replies: 1000, reply: 8000, files: 50 };
+export const NOTE_LIMITS = { notes: 5000, title: 200, body: 20000, items: 500, item: 1000, replies: 1000, reply: 8000, files: 50, folders: 200, folder: 60 };
+export const FOLDERS_KEY = 'note-folders';
 export const NOTE_TTLS = [0, 3600, 86400, 604800, 2592000];   // off, 1 hour, 1 day, 1 week, 30 days
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const L = NOTE_LIMITS;
@@ -56,6 +63,7 @@ export function pickNote(v) {
     updatedAt: time(v.updatedAt ?? v.createdAt),
   };
   if (v.pinned) n.pinned = true;
+  if (v.chat === undefined && typeof v.folder === 'string' && ID_RE.test(v.folder)) n.folder = v.folder;   // a bad one is dropped, not fatal
   if (v.chat !== undefined) {
     n.chat = pickChat(v.chat);
     n.by = isIk(v.by) ? v.by : bad('by');
@@ -104,7 +112,7 @@ export const chatKey = (chat) => (chat?.g ? 'g:' + chat.g : chat?.c ? 'c:' + cha
 /** A shared note as it travels: no pin (that is ours alone). */
 export function wireNote(v) {
   const n = pickNote(v);
-  delete n.pinned;
+  delete n.pinned; delete n.folder;
   // Files travel as names only: each person gets the bytes as their own copy (snfile, N10).
   n.files = n.files.map(({ id, name, type, size, ts }) => ({ id, name, type, size, ts, gone: true }));
   return n;
@@ -194,6 +202,44 @@ export function noteTitle(n) {
   return first.trim().slice(0, 80) || (n.kind === 'list' ? 'Untitled list' : 'Untitled note');
 }
 
+// ---- folders ----
+
+const MAX_FOLDER_GONE = 400;
+export const newFolders = () => ({ list: [], gone: [] });
+
+/** A clean copy of the folders record, or a thrown error. Used when loading, syncing, backing up and restoring. */
+export function pickFolders(v) {
+  if (v === undefined || v === null) return newFolders();
+  if (!isObj(v)) bad('folders');
+  const list = v.list ?? [], gone = v.gone ?? [];
+  if (!Array.isArray(list) || list.length > L.folders || !Array.isArray(gone) || gone.length > MAX_FOLDER_GONE) bad('folders');
+  const ids = new Set();
+  const out = newFolders();
+  for (const f of list) {
+    if (!isObj(f)) bad('folder');
+    const name = str(f.name, L.folder).trim();
+    const rec = { id: id(f.id), name: name || 'Folder', createdAt: time(f.createdAt), at: time(f.at ?? f.createdAt) };
+    if (ids.has(rec.id)) bad('folder');
+    ids.add(rec.id);
+    out.list.push(rec);
+  }
+  out.gone = gone.map((g) => (isObj(g) ? { id: id(g.id), at: time(g.at) } : bad('folders')));
+  return out;
+}
+
+/** Two copies of the folders record as one: the later change of each folder wins; a later deletion removes it. */
+export function mergeFolders(a, b) {
+  const gone = new Map();
+  for (const g of [...a.gone, ...b.gone]) gone.set(g.id, Math.max(gone.get(g.id) ?? 0, g.at));
+  const all = new Map();
+  for (const f of [...a.list, ...b.list]) { const have = all.get(f.id); if (!have || f.at > have.at) all.set(f.id, { ...f }); }
+  const list = [...all.values()].filter((f) => !(gone.has(f.id) && gone.get(f.id) >= f.at))
+    .sort((p, q) => p.createdAt - q.createdAt || (p.id < q.id ? -1 : 1)).slice(0, L.folders);
+  return { list, gone: [...gone].map(([gid, at]) => ({ id: gid, at })).sort((p, q) => q.at - p.at).slice(0, MAX_FOLDER_GONE) };
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 /**
  * The notes of an unlocked Store, kept in memory and written through on every change.
  * `onChange(note | null, removedId?)` runs after each write.
@@ -223,6 +269,16 @@ export class Notes {
   applyShared(...a) { return this.#locked(() => this._applyShared(...a)); }
   receiveFile(...a) { return this._receiveFile(...a); }   // fetches unlocked, then saves under the lock
   hide(...a) { return this.#locked(() => this._hide(...a)); }
+  createFolder(...a) { return this.#locked(() => this._createFolder(...a)); }
+  renameFolder(...a) { return this.#locked(() => this._renameFolder(...a)); }
+  removeFolder(...a) { return this.#locked(() => this._removeFolder(...a)); }
+  move(...a) { return this.#locked(() => this._move(...a)); }
+  removeMany(...a) { return this.#locked(() => this._removeMany(...a)); }
+  applyFolders(...a) { return this.#locked(() => this._applyFolders(...a)); }
+
+  /** Runs after the folders change: `onFolders(record, remote)`. */
+  onFolders = () => {};
+  #folders = newFolders();
 
   /** Our identity key (base64url): the author of shared notes and replies made here. */
   me = '';
@@ -235,6 +291,7 @@ export class Notes {
     this.#all.clear();
     const hidden = await this.#store.get('kv', 'notes-hidden');
     this.#hidden = new Set(Array.isArray(hidden) ? hidden.filter((x) => typeof x === 'string' && ID_RE.test(x)) : []);
+    try { this.#folders = pickFolders(await this.#store.get('kv', FOLDERS_KEY)); } catch { this.#folders = newFolders(); }
     for (const [key, v] of await this.#store.entries('kv', NOTE_PREFIX)) {
       try { const n = pickNote(v); if (key === NOTE_PREFIX + n.id) this.#all.set(n.id, n); } catch { /* a damaged record is skipped, not fatal */ }
     }
@@ -373,6 +430,87 @@ export class Notes {
   /** Private notes: pinned first, then the most recently changed. */
   list() { return this.#sorted((n) => !n.chat); }
 
+  /** The private notes in one folder, or (null) those in none: the top level. */
+  listIn(folderId = null) { return this.#sorted((n) => !n.chat && this.folderOf(n) === folderId); }
+
+  /** The folder a note is in, or null when it is in none (or its folder is gone). */
+  folderOf(n) { return n?.folder && this.#folders.list.some((f) => f.id === n.folder) ? n.folder : null; }
+
+  /** The folders, by name. */
+  folders() { return [...this.#folders.list].sort((a, b) => byName.compare(a.name, b.name) || a.createdAt - b.createdAt); }
+  folder(fid) { return this.#folders.list.find((f) => f.id === fid) || null; }
+  /** The folders record as stored (for sync and backups). */
+  get foldersRecord() { return structuredClone(this.#folders); }
+
+  async #saveFolders(next, remote = false) {
+    const clean = pickFolders(next);
+    await this.#store.put('kv', FOLDERS_KEY, clean);
+    this.#folders = clean;
+    this.onFolders(structuredClone(clean), remote);
+    return clean;
+  }
+
+  #folderStamp() {
+    const seen = Math.max(0, ...this.#folders.list.map((f) => f.at), ...this.#folders.gone.map((g) => g.at));
+    return Math.max(this.#now(), seen + 1);
+  }
+
+  async _createFolder(name) {
+    name = String(name ?? '').trim().slice(0, L.folder);
+    if (!name) throw new Error('Give the folder a name.');
+    if (this.#folders.list.length >= L.folders) throw new Error(`You can have up to ${L.folders} folders.`);
+    const now = this.#folderStamp();
+    const f = { id: newNoteId(), name, createdAt: now, at: now };
+    await this.#saveFolders({ ...this.#folders, list: [...this.#folders.list, f] });
+    return f;
+  }
+
+  async _renameFolder(fid, name) {
+    name = String(name ?? '').trim().slice(0, L.folder);
+    if (!name) throw new Error('Give the folder a name.');
+    if (!this.folder(fid)) throw new Error('That folder is gone.');
+    const at = this.#folderStamp();
+    await this.#saveFolders({ ...this.#folders, list: this.#folders.list.map((f) => (f.id === fid ? { ...f, name, at } : f)) });
+  }
+
+  /** Delete a folder. Its notes move to the top level, or are deleted too with `withNotes`. */
+  async _removeFolder(fid, { withNotes = false } = {}) {
+    const notes = this.listIn(fid).map((n) => n.id);
+    if (withNotes) await this._removeMany(notes);
+    else await this._move(notes, null);
+    const at = this.#folderStamp();
+    await this.#saveFolders({ list: this.#folders.list.filter((f) => f.id !== fid), gone: [{ id: fid, at }, ...this.#folders.gone.filter((g) => g.id !== fid)] });
+  }
+
+  /** Put private notes into a folder, or (null) at the top level. Not an edit: they keep their place in the list. */
+  async _move(ids, folderId = null) {
+    if (folderId !== null && !this.folder(folderId)) throw new Error('That folder is gone.');
+    let moved = 0;
+    for (const nid of new Set(ids)) {
+      const have = this.#all.get(nid);
+      if (!have || have.chat || this.folderOf(have) === folderId) continue;
+      const n = structuredClone(have);
+      if (folderId) n.folder = folderId; else delete n.folder;
+      await this.#save(n, false);
+      moved++;
+    }
+    return moved;
+  }
+
+  /** Delete several private notes. */
+  async _removeMany(ids) {
+    for (const nid of new Set(ids)) if (this.#all.has(nid) && !this.#all.get(nid).chat) await this._remove(nid);
+  }
+
+  /** The folders as another of our devices has them (docs/SYNC.md, O8). */
+  async _applyFolders(raw) {
+    let theirs;
+    try { theirs = pickFolders(raw); } catch { return; }
+    const next = mergeFolders(this.#folders, theirs);
+    if (JSON.stringify(next) === JSON.stringify(this.#folders)) return;
+    await this.#saveFolders(next, true);
+  }
+
   /** The shared notes of one chat (`chatKey`), in the same order. */
   forChat(key) { return key ? this.#sorted((n) => chatKey(n.chat) === key) : []; }
 
@@ -403,10 +541,11 @@ export class Notes {
   }
 
   /** A new note or list; with `chat`, one shared with that chat. */
-  async _create(kind, { title = '', body = '', items = [], chat } = {}) {
+  async _create(kind, { title = '', body = '', items = [], chat, folder } = {}) {
     if (this.#all.size >= L.notes) throw new Error(`You can keep up to ${L.notes} notes and lists.`);
     const now = this.#now();
     const n = { id: newNoteId(), kind, title, body, items: items.map((text) => ({ id: newNoteId(), text, done: false })), replies: [], files: [], createdAt: now, updatedAt: now };
+    if (folder && !chat && this.folder(folder)) n.folder = folder;
     if (chat) {
       if (!isIk(this.me)) throw new Error('Unlock first.');
       Object.assign(n, { chat, by: this.me, at: { t: now, b: now, o: now, x: 0 }, gone: [] });

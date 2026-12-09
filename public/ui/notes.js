@@ -1,8 +1,9 @@
 // Notes & lists: private notes with a thread of replies, and encrypted checklists.
-// They stay in this device's vault (and its encrypted backups); nothing here touches the relay.
+// They stay in this device's vault (and its encrypted backups, and our linked devices). Private ones can be sorted into folders.
 // Everything renders through h() and text nodes; formatting comes from ui/format.js.
 
-import { h, icon, iconBtn, toast, sheet, confirmDialog, listTime, timeFmt, dayLabel, sameDay } from './dom.js';
+import { h, icon, iconBtn, toast, sheet, confirmDialog, listTime, timeFmt, dayLabel, sameDay, haptic } from './dom.js';
+import { wireDrag } from './notes-drag.js';
 import { rich, plain, formatBar, continueList } from './format.js';
 import { noteTitle, NOTE_LIMITS, NOTE_TTLS, ttlName } from '../core/notes.js';
 import { attachButton, prepare, storedFileBlock } from './files.js';
@@ -58,37 +59,202 @@ export function newChoices(close, onNew) {
   return [b('New note', 'note'), b('New encrypted list', 'list')];
 }
 
-/** The index of all notes and lists. Returns the pane's children. */
-export function notesIndex(N, { onOpen, onNew, onBack }) {
-  const add = () => {
-    const s = sheet('New', h('div', { class: 'actions' }, newChoices(() => s.close(), onNew)));
+/** A fresh index state: which folder is open, and what is selected. Kept by the app across redraws. */
+export const indexState = () => ({ folder: null, selecting: false, sel: new Set() });
+
+/** Ask for a folder name in a sheet. Resolves to the trimmed name, or null when cancelled. */
+export function askFolderName(title, value = '', okLabel = 'Save') {
+  return new Promise((resolve) => {
+    let out = null;
+    const field = h('input', { type: 'text', maxlength: NOTE_LIMITS.folder, placeholder: 'Folder name', 'aria-label': 'Folder name', value, autocomplete: 'off', enterkeyhint: 'done' });
+    const s = sheet(title, h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); if (!field.value.trim()) return field.focus(); out = field.value.trim(); s.close(); } },
+      field,
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => s.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', type: 'submit' }, okLabel))), { onClose: () => resolve(out) });
+    field.focus(); field.select();
+  });
+}
+
+/**
+ * The index of private notes and lists, with folders. Returns the pane's children.
+ * `st` is indexState(), owned by the caller and changed here; `redraw()` draws the index again.
+ * Hold a note to select it (then tap to select more), or hold and drag it, or all selected notes, onto a folder.
+ */
+export function notesIndex(N, st, { onOpen, onNew, onBack, redraw }) {
+  if (st.folder && !N.folder(st.folder)) st.folder = null;   // deleted, maybe on another device
+  const folder = st.folder ? N.folder(st.folder) : null;
+  const all = N.listIn(st.folder);
+  const folders = folder ? [] : N.folders();
+  for (const nid of [...st.sel]) if (!all.some((n) => n.id === nid)) st.sel.delete(nid);
+  if (st.selecting && !all.length) st.selecting = false;
+
+  const go = (fid) => { st.folder = fid; st.selecting = false; st.sel.clear(); redraw(); };
+  const stopSelecting = () => { st.selecting = false; st.sel.clear(); redraw(); };
+  const toggle = (nid, on = !st.sel.has(nid)) => { if (on) st.sel.add(nid); else st.sel.delete(nid); };
+
+  const newFolder = async () => {
+    const name = await askFolderName('New folder', '', 'Create');
+    if (!name) return null;
+    try { return await N.createFolder(name); } catch (ex) { oops(ex); return null; }
   };
-  const head = h('header', { class: 'bar' },
-    iconBtn('back', 'Back to chats', onBack, 'only-narrow'),
-    h('div', { class: 'head-id static' },
-      h('span', { class: 'avatar small notes-avatar', 'aria-hidden': 'true' }, icon('note', 16)),
-      h('span', { class: 'head-main' }, h('span', { class: 'head-name' }, 'Notes & lists'), h('span', { class: 'head-sub' }, icon('lock', 12), ' Private, encrypted on this device'))),
-    iconBtn('plus', 'New note or list', add));
-  const all = N.list();
-  const body = h('div', { class: 'note-page' },
-    all.length
-      ? h('ul', { class: 'contacts notes-list', role: 'list' }, all.map((n) => h('li', {},
-          h('button', { class: 'contact', type: 'button', onclick: () => onOpen(n.id) },
-            h('span', { class: 'avatar notes-avatar', 'aria-hidden': 'true' }, icon(n.kind === 'list' ? 'list' : 'note', 20)),
-            h('span', { class: 'contact-main' },
-              h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, noteTitle(n)), n.pinned ? h('span', { class: 'pin', title: 'Pinned' }, '📌') : null,
-                n.expiresAt ? h('span', { class: 'verified', title: `Disappears ${leftLabel(n.expiresAt)}` }, icon('clock', 13)) : null),
-              h('span', { class: 'contact-preview clip' }, summary(n))),
-            h('span', { class: 'contact-side' },
-              h('span', { class: 'contact-time' }, listTime(n.updatedAt)),
-              n.replies.length ? h('span', { class: 'note-replies', title: `${n.replies.length} in thread` }, icon('thread', 12), ' ', String(n.replies.length)) : null)))))
-      : h('div', { class: 'empty' },
+  const add = () => {
+    const s = sheet(folder ? `New in ${folder.name}` : 'New', h('div', { class: 'actions' },
+      newChoices(() => s.close(), (kind) => onNew(kind, st.folder)),
+      folder ? null : h('button', { class: 'action', type: 'button', onclick: () => { s.close(); newFolder(); } }, 'New folder')));
+  };
+
+  /** Where to move notes: a sheet of folders. */
+  const moveSheet = (ids) => {
+    if (!ids.length) return;
+    const what = ids.length === 1 ? 'Move 1 item to' : `Move ${ids.length} items to`;
+    const to = (fid) => async () => {
+      s.close();
+      try {
+        const moved = await N.move(ids, fid);
+        st.selecting = false; st.sel.clear();
+        if (moved) toast(`Moved to ${fid ? N.folder(fid)?.name : 'Notes & lists'}`);
+        redraw();
+      } catch (ex) { oops(ex); }
+    };
+    const here = st.folder;
+    const s = sheet(what, h('div', { class: 'actions move-to' },
+      h('button', { class: 'action', type: 'button', disabled: here === null, onclick: to(null) }, icon('note', 16), ' Notes & lists', here === null ? ' ✓' : ''),
+      N.folders().map((f) => h('button', { class: 'action', type: 'button', 'data-folder': f.id, disabled: here === f.id, onclick: to(f.id) }, icon('folder', 16), ' ', h('span', { class: 'clip' }, f.name), here === f.id ? ' ✓' : '')),
+      h('button', { class: 'action', type: 'button', onclick: async () => { s.close(); const f = await newFolder(); if (f) await to(f.id)(); } }, icon('plus', 16), ' New folder…')));
+  };
+
+  const deleteSelected = async () => {
+    const ids = [...st.sel];
+    if (!ids.length) return;
+    const one = ids.length === 1;
+    if (!(await confirmDialog(one ? 'Delete 1 item?' : `Delete ${ids.length} items?`, `${one ? 'It is' : 'They are'} removed from this device and your linked devices, along with ${one ? 'its' : 'their'} thread and files. Backups you already made still have ${one ? 'it' : 'them'}.`, 'Delete', true))) return;
+    try { await N.removeMany(ids); } catch (ex) { oops(ex); }
+    st.selecting = false; st.sel.clear(); redraw();
+  };
+
+  const folderMenu = () => {
+    if (!folder) return;
+    const count = all.length;
+    const s = sheet(folder.name, h('div', { class: 'actions' },
+      act(() => s, 'Rename folder', async () => {
+        const name = await askFolderName('Rename folder', folder.name);
+        if (name && name !== folder.name) N.renameFolder(folder.id, name).catch(oops);
+      }),
+      count ? act(() => s, 'Select notes', () => { st.selecting = true; redraw(); }) : null,
+      act(() => s, 'Delete folder', async () => {
+        if (!count) { if (await confirmDialog('Delete this folder?', 'It is empty.', 'Delete', true)) { await N.removeFolder(folder.id).catch(oops); go(null); } return; }
+        const pick = sheet('Delete folder', [
+          h('p', { class: 'muted' }, `${folder.name} has ${count === 1 ? '1 item' : `${count} items`}.`),
+          h('div', { class: 'actions' },
+            act(() => pick, 'Delete folder, keep its notes', async () => { await N.removeFolder(folder.id).catch(oops); toast('Its notes are back in Notes & lists'); go(null); }),
+            act(() => pick, count === 1 ? 'Delete folder and its 1 item' : `Delete folder and its ${count} items`, async () => {
+              if (!(await confirmDialog('Delete the folder and everything in it?', 'Its notes and lists are removed from this device and your linked devices. Backups you already made still have them.', 'Delete', true))) return;
+              await N.removeFolder(folder.id, { withNotes: true }).catch(oops); go(null);
+            }, 'danger'))]);
+      }, 'danger')));
+  };
+
+  // ---- header ----
+  const n = st.sel.size;
+  const head = h('header', { class: 'bar' + (st.selecting ? ' selecting' : '') }, st.selecting
+    ? [
+        h('button', { class: 'btn link bar-text', type: 'button', onclick: stopSelecting }, 'Done'),
+        h('div', { class: 'head-id static' }, h('span', { class: 'head-main' }, h('span', { class: 'head-name' }, n ? `${n} selected` : 'Select notes'), h('span', { class: 'head-sub' }, 'Drag onto a folder to move'))),
+        h('button', { class: 'btn link bar-text', type: 'button', onclick: () => { if (n === all.length) st.sel.clear(); else for (const x of all) st.sel.add(x.id); redraw(); } }, n === all.length ? 'None' : 'All'),
+      ]
+    : folder
+      ? [
+          h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Back to notes & lists', title: 'Back to notes & lists', 'data-drop': '', onclick: () => go(null) }, icon('back')),
+          h('div', { class: 'head-id static' },
+            h('span', { class: 'avatar small notes-avatar', 'aria-hidden': 'true' }, icon('folder', 16)),
+            h('span', { class: 'head-main' }, h('span', { class: 'head-name clip' }, folder.name), h('span', { class: 'head-sub' }, icon('lock', 12), ` ${all.length === 1 ? '1 item' : `${all.length} items`}`))),
+          iconBtn('info', 'Folder options', folderMenu),
+          iconBtn('plus', 'New note or list', add),
+        ]
+      : [
+          iconBtn('back', 'Back to chats', onBack, 'only-narrow'),
+          h('div', { class: 'head-id static' },
+            h('span', { class: 'avatar small notes-avatar', 'aria-hidden': 'true' }, icon('note', 16)),
+            h('span', { class: 'head-main' }, h('span', { class: 'head-name' }, 'Notes & lists'), h('span', { class: 'head-sub' }, icon('lock', 12), ' Private, encrypted on this device'))),
+          all.length ? iconBtn('select', 'Select notes', () => { st.selecting = true; redraw(); }) : null,
+          iconBtn('plus', 'New note, list or folder', add),
+        ]);
+
+  // ---- rows ----
+  const folderRow = (f) => {
+    const inside = N.listIn(f.id);
+    const last = inside.reduce((a, x) => Math.max(a, x.updatedAt), 0);
+    return h('li', { class: 'folder-item' },
+      h('button', { class: 'contact folder-row', type: 'button', 'data-drop': f.id, onclick: () => { if (!st.selecting) go(f.id); } },
+        h('span', { class: 'avatar notes-avatar folder-avatar', 'aria-hidden': 'true' }, icon('folder', 20)),
+        h('span', { class: 'contact-main' },
+          h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, f.name)),
+          h('span', { class: 'contact-preview clip' }, inside.length ? notesCount(inside) : 'Empty folder')),
+        h('span', { class: 'contact-side' }, h('span', { class: 'contact-time' }, last ? listTime(last) : ''))));
+  };
+
+  const noteRow = (x) => {
+    const on = st.sel.has(x.id);
+    const click = (e) => {
+      if (st.selecting) { toggle(x.id); redraw(); return; }
+      if (e.metaKey || e.ctrlKey) { st.selecting = true; toggle(x.id, true); redraw(); return; }
+      onOpen(x.id);
+    };
+    return h('li', { class: 'note-item' + (on ? ' selected' : ''), 'data-id': x.id, 'data-folder': st.folder || '' },
+      h('button', { class: 'contact', type: 'button', 'aria-pressed': st.selecting ? String(on) : null, onclick: click },
+        st.selecting ? h('span', { class: 'pick' + (on ? ' on' : ''), 'aria-hidden': 'true' }, on ? icon('select', 22) : null) : null,
+        h('span', { class: 'avatar notes-avatar', 'aria-hidden': 'true' }, icon(x.kind === 'list' ? 'list' : 'note', 20)),
+        h('span', { class: 'contact-main' },
+          h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, noteTitle(x)), x.pinned ? h('span', { class: 'pin', title: 'Pinned' }, '📌') : null,
+            x.expiresAt ? h('span', { class: 'verified', title: `Disappears ${leftLabel(x.expiresAt)}` }, icon('clock', 13)) : null),
+          h('span', { class: 'contact-preview clip' }, summary(x))),
+        h('span', { class: 'contact-side' },
+          h('span', { class: 'contact-time' }, listTime(x.updatedAt)),
+          x.replies.length ? h('span', { class: 'note-replies', title: `${x.replies.length} in thread` }, icon('thread', 12), ' ', String(x.replies.length)) : null)));
+  };
+
+  const empty = !all.length && !folders.length;
+  const list = h('ul', { class: 'contacts notes-list', role: 'list' }, folders.map(folderRow), all.map(noteRow),
+    folder && !all.length ? h('li', { class: 'empty folder-empty' }, h('p', { class: 'muted' }, 'This folder is empty. Tap + to add a note here, or hold a note in Notes & lists and drag it onto this folder.')) : null);
+  const body = h('div', { class: 'note-page notes-index' + (st.selecting ? ' selecting' : '') },
+    empty && !folder
+      ? h('div', { class: 'empty' },
           h('p', { class: 'empty-title' }, 'No notes yet'),
           h('p', { class: 'muted' }, 'Notes and lists are encrypted and kept only on this device, and in your encrypted backups. Nobody else can see them.'),
           h('div', { class: 'row' },
-            h('button', { class: 'btn primary', type: 'button', onclick: () => onNew('note') }, 'New note'),
-            h('button', { class: 'btn', type: 'button', onclick: () => onNew('list') }, 'New list'))));
-  return [head, body];
+            h('button', { class: 'btn primary', type: 'button', onclick: () => onNew('note', null) }, 'New note'),
+            h('button', { class: 'btn', type: 'button', onclick: () => onNew('list', null) }, 'New list')))
+      : list,
+    // While dragging inside a folder: drop here to take notes out of it.
+    folder ? h('div', { class: 'drop-out', 'data-drop': '' }, icon('back', 16), ' Move out to Notes & lists') : null);
+
+  wireDrag(list, {
+    ids: (row) => {
+      const nid = row.dataset.id;
+      if (!st.selecting) return [nid];
+      if (!st.sel.has(nid)) { st.sel.add(nid); row.classList.add('selected'); }
+      return all.filter((x) => st.sel.has(x.id)).map((x) => x.id);
+    },
+    label: (ids) => (ids.length === 1 ? noteTitle(N.get(ids[0]) || { title: '', body: '', items: [], kind: 'note' }) : `${ids.length} items`),
+    onHold: (row) => { haptic('light'); st.selecting = true; toggle(row.dataset.id); redraw(); },
+    onDrop: async (ids, fid) => {
+      try {
+        const moved = await N.move(ids, fid);
+        haptic('success');
+        st.selecting = false; st.sel.clear();
+        if (moved) toast(`Moved ${moved === 1 ? '1 item' : `${moved} items`} to ${fid ? N.folder(fid)?.name : 'Notes & lists'}`);
+      } catch (ex) { oops(ex); }
+      redraw();
+    },
+    onEnd: () => queueMicrotask(redraw),   // anything that changed while a note was carried
+  });
+
+  const bar = st.selecting ? h('footer', { class: 'select-bar' },
+    h('button', { class: 'btn', type: 'button', disabled: !n, onclick: () => moveSheet([...st.sel]) }, icon('folder', 16), ' Move'),
+    h('span', { class: 'muted small' }, n ? `${n} selected` : 'Tap notes to select'),
+    h('button', { class: 'btn danger', type: 'button', disabled: !n, onclick: deleteSelected }, 'Delete')) : null;
+  return [head, body, bar].filter(Boolean);
 }
 
 /** A small composer: optional format bar, text box, send. Used for replies and for list items. */

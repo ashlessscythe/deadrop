@@ -47,7 +47,7 @@ step('thread reply under the note');
 // Back to the index, then a list.
 await p.click('.pane.chat > .bar .icon-btn[aria-label="Back to notes"]');
 await p.waitForSelector('.notes-list');
-await p.click('.pane.chat > .bar .icon-btn[aria-label="New note or list"]');
+await p.click('.pane.chat > .bar .icon-btn[aria-label="New note, list or folder"]');
 await p.click('dialog.sheet .action:has-text("New encrypted list")');
 await p.waitForSelector('.note-edit .note-title-input');
 await p.fill('.note-title-input', 'Groceries');

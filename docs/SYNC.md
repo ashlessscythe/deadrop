@@ -69,6 +69,11 @@ device of each contact. Senders seal a message once per recipient device and onc
   the note (not an edit: `updatedAt` stays) and clears the copy with `blob-del`. A file that is still missing
   (older files, a new device, a copy past 7 days) shows "Get it": `nfile-want` { note, f } goes to our devices
   and any that holds the file sends it the same way. Removing a file on one device removes its chunks on the others.
+- O8. Folders for private notes (1.5): `nfolders` carries the whole folders record { list: [{ id, name,
+  createdAt, at }], gone: [{ id, at }] } after any change. The other device merges it folder by folder: the later
+  `at` wins and a deletion beats any change made before it. Which folder a note is in travels on the note itself
+  (`folder`, O4); moving a note does not change its `updatedAt`. A note whose folder is missing shows at the top
+  level. Older apps ignore `nfolders` and drop `folder`.
 
 ## Files (F)
 - F1. A file goes to each person once, into the mailbox of the session we paired with. When they have more than
