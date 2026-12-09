@@ -14,7 +14,7 @@ async function user(name) {
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`${name}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
-  await page.goto(base);
+  await page.goto(base + '/?app');
   await page.fill('#name', name); await page.fill('#pass1', 'device passphrase'); await page.fill('#pass2', 'device passphrase');
   await page.click('button[type=submit]');
   await page.waitForSelector('.shell');
@@ -55,7 +55,7 @@ const filesStore = (p) => p.evaluate(async () => {
     q.onsuccess = () => { q.result.close(); resolve(); };
     q.onerror = () => reject(q.error);
   }));
-  await page.goto(base);
+  await page.goto(base + '/?app');
   await page.fill('#name', 'Old'); await page.fill('#pass1', 'device passphrase'); await page.fill('#pass2', 'device passphrase');
   await page.click('button[type=submit]');
   await page.waitForSelector('.shell');

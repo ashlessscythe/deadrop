@@ -28,7 +28,7 @@ await ctx.route(API + '/**', async (route) => {
 const page = await ctx.newPage();
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
 page.on('pageerror', (e) => problems.push(e.message));
-await page.goto(base);
+await page.goto(base + '/?app');
 await page.fill('#name', 'Alice');
 await page.fill('#pass1', 'correct horse battery staple');
 await page.fill('#pass2', 'correct horse battery staple');

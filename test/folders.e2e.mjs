@@ -20,7 +20,7 @@ const center = async (sel) => { const b = await p.locator(sel).first().boundingB
 const titles = () => p.locator('.notes-list .note-item .contact-name .clip').allTextContents();
 const shot = async (name) => { if (shots) await p.screenshot({ path: `${shots}/${name}.png` }); };
 
-await p.goto(base);
+await p.goto(base + '/?app');
 await p.fill('#name', 'Alice'); await p.fill('#pass1', 'device passphrase'); await p.fill('#pass2', 'device passphrase');
 await p.click('button[type=submit]');
 await p.waitForSelector('.shell');

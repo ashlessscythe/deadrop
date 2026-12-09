@@ -16,7 +16,7 @@ async function user(name, pass) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
-  await page.goto(base);
+  await page.goto(base + '/?app');
   await page.fill('#name', name);
   await page.fill('#pass1', pass);
   await page.fill('#pass2', pass);
