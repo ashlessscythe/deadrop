@@ -10,7 +10,8 @@
   --vh: calc(100dvh - var(--kb-lift));
   --kb-ease: 0.32s cubic-bezier(0.25, 0.9, 0.3, 1);
   --safe-t: env(safe-area-inset-top, 0px);
-  font-size: 16px;
+  /* Text size (Settings > Text size, or the iPhone's own size): dom.js sets --text-px. Everything is in rem, so it all scales. */
+  font-size: var(--text-px, 16px);
   line-height: 1.45;
 }
 
@@ -582,3 +583,106 @@ div.quote { cursor: inherit; }
 [data-theme="bloodmoon"] { --font: 'DD Fraunces', Georgia, serif; }
 [data-theme="vapor"] { --font: 'DD Syne', system-ui, sans-serif; }
 [data-theme="circuit"] { --font: 'DD Geist Mono', ui-monospace, monospace; --font-ui: 'DD Geist Mono', ui-monospace, monospace; }
+
+/* ---------- premium layer: glass bars, depth, sheen, springy motion ----------
+   iOS-style materials on top of the neon skin. Each theme keeps its colours; this only adds light and motion.
+   The bars float over their list: content scrolls under a frosted header, as in Messages. Only transform and
+   opacity animate, and the blur is limited to the bars and overlays, so scrolling stays composited. */
+:root, [data-theme] {
+  --bar-h: calc(min(3.9rem, 72px) + var(--safe-t));   /* bars grow with text size, but less, as iOS nav bars do */
+  --spring: cubic-bezier(0.32, 1.32, 0.5, 1);        /* settles with a small overshoot */
+  --spring-soft: cubic-bezier(0.22, 1.12, 0.36, 1);
+  --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.02) 48%, rgb(255 255 255 / 0) 70%);
+  --hilite: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --depth: 0 1px 2px rgb(0 0 0 / 0.28), 0 8px 18px -10px rgb(0 0 0 / 0.55);
+  --glass: color-mix(in srgb, var(--surface) 74%, transparent);
+  --glass-blur: blur(22px) saturate(1.7);
+}
+[data-theme="holo"] {
+  --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0) 62%);
+  --hilite: inset 0 1px 0 rgb(255 255 255 / 0.8);
+  --depth: 0 1px 2px rgb(15 30 60 / 0.08), 0 8px 18px -10px rgb(15 30 60 / 0.22);
+  --glass: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+* { -webkit-tap-highlight-color: transparent; }
+
+/* Frosted bars over the scrolling list, chat and notes. */
+.pane { position: relative; }
+.pane > .bar { position: absolute; inset: 0 0 auto 0; z-index: 5; height: var(--bar-h); min-height: 0;
+  background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 10%, transparent), 0 10px 24px -18px rgb(0 0 0 / 0.7); }
+.pane > .bar + :is(.messages, .contacts, .note-page) { padding-top: calc(var(--bar-h) + 0.6rem); scroll-padding-top: var(--bar-h); }
+.pane > .bar + .messages { padding-top: calc(var(--bar-h) + 1rem); }
+.pane > .bar + :not(.messages, .contacts, .note-page) { margin-top: calc(var(--bar-h) + 0.5rem); }
+.pane.list > .contacts { scroll-padding-top: var(--bar-h); }
+.composer { background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--hilite), 0 -10px 24px -20px rgb(0 0 0 / 0.8); border-top-color: color-mix(in srgb, var(--line) 70%, transparent); }
+.thread-panel .composer { box-shadow: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .pane > .bar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Light and depth: a faint top highlight and a soft shadow, so surfaces look lit rather than flat. */
+html:not([data-bubble="glass"]):not([data-bubble="terminal"]) .bubble { background: var(--sheen), var(--theirs); box-shadow: var(--hilite), var(--depth); }
+html:not([data-bubble="glass"]):not([data-bubble="terminal"]) .msg.me .bubble { background: var(--sheen), var(--mine-bg); box-shadow: var(--hilite), var(--glow), var(--depth); }
+.msg.fresh .bubble { box-shadow: var(--hilite), 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent) !important; }
+.btn { box-shadow: var(--hilite); }
+.btn.primary, .icon-btn.send, .badge, .new-pill { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(255 255 255 / 0) 58%); }
+.btn.primary { box-shadow: var(--hilite), var(--glow-accent), 0 6px 14px -8px rgb(0 0 0 / 0.6); }
+.icon-btn.send { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), var(--glow-accent); }
+.avatar { background-image: var(--sheen); box-shadow: var(--hilite), 0 0 10px hsl(var(--hue) 90% 55% / 0.35); }
+.card, .note-body, .check-item, .quick-unlock, .theme-card, .notice, .tabs, .safety { box-shadow: var(--hilite), var(--depth); }
+.theme-card[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent), var(--glow-accent); }
+.contact.current { box-shadow: var(--hilite); }
+input[type="text"], input[type="password"], input[type="url"], select, textarea { box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.25); }
+input:focus, select:focus, textarea:focus { box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.25), var(--glow-accent); }
+
+/* Sheets, menus and toasts are glass too. */
+dialog.sheet { background: color-mix(in srgb, var(--surface) 86%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--hilite), 0 0 60px color-mix(in srgb, var(--accent) 16%, transparent), 0 24px 60px -20px rgb(0 0 0 / 0.75); }
+dialog.sheet::backdrop { background: rgb(0 0 0 / 0.45); -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); }
+.sheet-head { position: relative; }
+.plus-menu { background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--hilite), 0 16px 40px -12px rgb(0 0 0 / 0.7); transform-origin: 1.5rem 100%; animation: pop-in 0.32s var(--spring); }
+.toast { background: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--hilite), var(--glow-accent), 0 12px 30px -12px rgb(0 0 0 / 0.6); animation: toast-in 0.4s var(--spring); }
+.update-bar { -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); background: var(--glass); }
+
+/* Motion: sheets slide up on a spring, things you press give a little. */
+dialog.sheet[open] { animation: sheet-pop 0.34s var(--spring-soft); }
+dialog.sheet[open]::backdrop { animation: layer-in 0.25s ease-out; }
+@media (max-width: 760px) { dialog.sheet[open] { animation: sheet-up 0.46s var(--spring-soft); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-pop { from { transform: scale(0.94); opacity: 0; } }
+@keyframes pop-in { from { transform: scale(0.85); opacity: 0; } }
+@keyframes toast-in { from { transform: translateY(0.8rem) scale(0.96); opacity: 0; } }
+.btn, .icon-btn, .contact, .theme-card, .react-pick, .plus-item, .action, .tab, .fmt-btn, .check-item .check, .thread-link {
+  transition: transform 0.38s var(--spring), background-color 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s; }
+:is(.btn, .icon-btn, .react-pick, .tab, .fmt-btn, .check-item .check):active:not(:disabled) { transform: scale(0.93); transition-duration: 0.08s; }
+:is(.contact, .theme-card, .plus-item, .action, .thread-link):active { transform: scale(0.975); transition-duration: 0.08s; }
+input[type="checkbox"][role="switch"]::after { transition: transform 0.36s var(--spring), background 0.15s; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); }
+.msg.arrive .bubble { animation: msg-in 0.42s var(--spring-soft); transform-origin: 0 100%; }
+.msg.me.arrive .bubble { transform-origin: 100% 100%; }
+@keyframes msg-in { from { transform: translateY(0.5rem) scale(0.92); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog.sheet[open], .plus-menu, .toast, .msg.arrive .bubble { animation: none; } }
+
+/* Text size: the settings slider. */
+.text-size { display: flex; align-items: center; gap: 0.8rem; }
+.text-size .a-small { font-size: 0.8rem; color: var(--muted); }
+.text-size .a-big { font-size: 1.35rem; color: var(--muted); }
+.text-range { flex: 1; accent-color: var(--accent); min-height: 2.75rem; background: none; border: 0; padding: 0; box-shadow: none; }
+.text-range:disabled { opacity: 0.45; }
+.text-size-name { font-family: var(--font-ui); font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+/* Very large text: the side list keeps room for the chat. */
+@media (min-width: 761px) { [data-text="large"] .shell { grid-template-columns: minmax(16rem, 22rem) 1fr; } }
+.text-range { appearance: none; -webkit-appearance: none; height: 2.75rem; }
+.text-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 25%, var(--line))); }
+.text-range::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 25%, var(--line))); }
+.text-range::-webkit-slider-thumb { -webkit-appearance: none; width: 1.6rem; height: 1.6rem; margin-top: calc(2px - 0.8rem); border-radius: 50%; background: var(--sheen), var(--text); border: 0; box-shadow: 0 2px 6px rgb(0 0 0 / 0.45), var(--glow-accent); }
+.text-range::-moz-range-thumb { width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--text); border: 0; box-shadow: 0 2px 6px rgb(0 0 0 / 0.45), var(--glow-accent); }
+.pane > .bar .head-name, .pane > .bar .head-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; display: block; }
+.pane > .bar .head-sub svg { vertical-align: -1px; }
+/* Large text sizes: the bar's buttons and title grow only a little, so the name keeps its room. */
+.pane > .bar .icon-btn { width: min(2.75rem, 50px); height: min(2.75rem, 50px); }
+.pane > .bar .avatar.small { width: min(2.25rem, 40px); height: min(2.25rem, 40px); font-size: min(0.9rem, 16px); }
+.pane > .bar .head-name { font-size: min(1rem, 19px); }
+.pane > .bar .head-sub { font-size: min(0.78rem, 14px); }
+.pane > .bar .brand { font-size: min(1.1rem, 20px); }
