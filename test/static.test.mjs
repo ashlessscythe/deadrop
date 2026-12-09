@@ -27,4 +27,15 @@ for (const f of files('public').filter((f) => !f.includes('vendor'))) {
 
 // No request to the relay carries an id in its URL.
 assert.ok(!/relay\/v1\/[^'"`]*\$\{/.test(read('public/core/transport.js')), 'no ids in relay URLs');
+// A received file is fetched only from where copySource() allows (our relay or a linked device's),
+// never from an origin a contact put in the file's description.
+{
+  const m = read('public/core/messenger.js');
+  const dl = m.slice(m.indexOf('async downloadFile('), m.indexOf('async #blobGot('));
+  assert.match(dl, /const from = F\.copySource\(/, 'downloadFile must pick its source with copySource');
+  assert.match(dl, /let gone = !from;/, 'a refused source must count as gone');
+  const gets = [...dl.matchAll(/blobGet\(([^)]*)\)/g)].map((x) => x[1]);
+  assert.deepEqual(gets, ['from.relay, from.sid, f.id, i'], 'downloadFile fetches only from the allowed source');
+  assert.ok(!/blobGet\([^)]*\.at\b/.test(m), 'no blobGet straight from a received `at`');
+}
 console.log('static checks passed');

@@ -76,6 +76,8 @@ export function parseMeta(f) {
     meta.thumb = f.thumb.slice();
   }
   // Linked devices (docs/SYNC.md, F1): the one copy waits in this mailbox, shared by all of the recipient's devices.
+  // The origin here is only checked for shape: it is untrusted input from the sender, and copySource() must
+  // allow it before anything is fetched, so a file can never make this device contact a server of the sender's choosing.
   if (f.at !== undefined) {
     if (!f.at || typeof f.at !== 'object' || typeof f.at.sid !== 'string' || !ID_RE.test(f.at.sid) || typeof f.at.relay !== 'string') return null;
     let origin;
@@ -84,6 +86,19 @@ export function parseMeta(f) {
     meta.at = { relay: f.at.relay, sid: f.at.sid };
   }
   return meta;
+}
+
+/**
+ * Where to fetch a received file from: our own mailbox, or the mailbox of one of our linked devices that holds
+ * the copy all our devices share (`at`). `self` is { relay, sid } of this device's mailbox; `ours` lists the relays
+ * of this device and our linked devices. A copy on any other relay is treated as gone (null), so a contact cannot
+ * point this device at a server they run and learn its address.
+ */
+export function copySource(at, self, ours) {
+  if (!at) return { relay: self.relay, sid: self.sid };
+  if (at.sid === self.sid) return { relay: self.relay, sid: self.sid };
+  if (typeof at.relay !== 'string' || !ours.includes(at.relay)) return null;
+  return { relay: at.relay, sid: at.sid };
 }
 
 export function sizeLabel(bytes) {

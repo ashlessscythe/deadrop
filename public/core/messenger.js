@@ -1287,9 +1287,11 @@ export class Messenger extends EventTarget {
     const msg = await this.#msg(cid, id);
     const f = msg?.file;
     if (!f || f.state !== 'remote') return;
-    let gone = false;
-    const mine = !f.at || f.at.sid === b64u(this.mailbox.sid);
-    const from = mine ? { relay: this.mailbox.relay, sid: b64u(this.mailbox.sid) } : f.at;
+    const self = { relay: this.mailbox.relay, sid: b64u(this.mailbox.sid) };
+    const mine = !f.at || f.at.sid === self.sid;
+    // Only our relay or a linked device's: a copy said to be anywhere else counts as gone, and is never asked for.
+    const from = F.copySource(f.at, self, [self.relay, ...this.#ownDevices.map((d) => d.peer?.relay).filter(Boolean)]);
+    let gone = !from;
     for (let i = 0; i < f.n && !gone; i++) {
       const sealed = await blobGet(from.relay, from.sid, f.id, i);
       if (!sealed) { gone = true; break; }
