@@ -18,7 +18,8 @@ const Filesystem = registerPlugin('Filesystem');
 const Share = registerPlugin('Share');
 const NativePurchases = registerPlugin('NativePurchases');
 const Keyboard = registerPlugin('Keyboard');
-const ShareInbox = registerPlugin('ShareInbox');   // the app's own plugin: ios/App/App/ShareInbox.swift
+const ShareInbox = registerPlugin('ShareInbox');
+const Haptics = registerPlugin('Haptics');   // the app's own plugin: ios/App/App/ShareInbox.swift
 
 // No Previous / Next / Done bar above the iPhone keyboard: Deadrop's forms have their own buttons.
 if (Capacitor.getPlatform() === 'ios') Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => {});
@@ -70,6 +71,15 @@ globalThis.DeadropNative = Object.freeze({
   platform,
   mac,
   relay: RELAY,
+
+  /** A small tap felt in the hand: 'light' | 'medium' | 'select' | 'success' | 'warning'. Nothing on a Mac. Never throws. */
+  haptic(kind = 'light') {
+    if (mac) return;
+    const p = kind === 'select' ? Haptics.selectionStart().then(() => Haptics.selectionChanged())
+      : kind === 'success' || kind === 'warning' ? Haptics.notification({ type: kind.toUpperCase() })
+      : Haptics.impact({ style: kind === 'medium' ? 'MEDIUM' : 'LIGHT' });
+    p?.catch?.(() => {});
+  },
 
   push: Object.freeze({
     permission,

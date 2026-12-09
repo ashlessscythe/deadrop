@@ -41,6 +41,45 @@ export function setBackdrop(id) { setPref('deadrop-backdrop', id); applyTheme(cu
 export function setBubbleStyle(id) { setPref('deadrop-bubble', id); applyTheme(currentTheme(), false); }
 /** Re-apply the look when Pro turns on or off. */
 export const refreshLook = () => applyTheme(currentTheme(), false);
+
+// ---- text size: a look preference too, so it also applies before unlock ----
+// Everything is sized in rem, so the root font size scales the whole app the way iOS Dynamic Type does.
+// 'system' follows the iPhone's own text size (Settings > Display & Brightness > Text Size), which WebKit
+// exposes as the -apple-system-body font: 17px at the iPhone's default size, which is Deadrop's 16px.
+export const TEXT_STEPS = [14, 16, 18, 20, 22];   // px: Small, Default, Large, Larger, Largest
+export const TEXT_NAMES = ['Small', 'Default', 'Large', 'Larger', 'Largest'];
+const nativeApp = globalThis.DeadropNative;
+export const systemTextAvailable = () => { try { return CSS.supports('font', '-apple-system-body') && !nativeApp?.mac; } catch { return false; } };
+/** The saved choice: 'system' or a step index (as a number). iPhone/iPad app default: follow the system. */
+export function textSize() {
+  const v = pref('deadrop-text');
+  if (v === 'system') return systemTextAvailable() ? 'system' : 1;
+  if (v != null && TEXT_STEPS[+v] != null) return +v;
+  return nativeApp && systemTextAvailable() ? 'system' : 1;
+}
+function systemTextPx() {
+  const probe = h('span', { 'aria-hidden': 'true' }, 'A');   // CSSOM, not a style attribute: the CSP has no unsafe-inline
+  probe.style.font = '-apple-system-body'; probe.style.position = 'absolute'; probe.style.visibility = 'hidden';
+  document.documentElement.append(probe);
+  const px = parseFloat(getComputedStyle(probe).fontSize) || 17;
+  probe.remove();
+  return Math.min(28, Math.max(13, (px * 16) / 17));
+}
+export function applyTextSize(v = textSize()) {
+  const px = v === 'system' ? systemTextPx() : TEXT_STEPS[v] ?? 16;
+  const root = document.documentElement;
+  if (px === 16) root.style.removeProperty('--text-px'); else root.style.setProperty('--text-px', `${+px.toFixed(2)}px`);
+  root.dataset.text = px < 15 ? 'small' : px > 19 ? 'large' : '';
+}
+export function setTextSize(v) { setPref('deadrop-text', String(v)); applyTextSize(v); }
+applyTextSize();
+// The iPhone's text size can change while Deadrop is in the background.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && textSize() === 'system') applyTextSize(); });
+
+/** A light tap felt in the hand, in the apps (ui feedback only; does nothing on the web or a Mac). */
+export function haptic(kind = 'light') { try { nativeApp?.haptic?.(kind); } catch { /* old app without haptics */ } }
+// Switches and checklist ticks give a tap, like iOS toggles.
+document.addEventListener('change', (e) => { if (e.target.matches?.('input[type=checkbox]')) haptic('light'); });
 export const fxEnabled = () => pref('deadrop-fx') !== 'off';
 export function setFxEnabled(on) { setPref('deadrop-fx', on ? 'on' : 'off'); refreshFx(on); }
 applyTheme(currentTheme(), false);

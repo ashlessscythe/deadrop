@@ -100,7 +100,9 @@ addEventListener('touchmove', (e) => {
     if (dx > -8) return;
     sw.live = true;
   }
+  const was = sw.dx;
   sw.dx = Math.max(-110, Math.min(0, dx));
+  if (was > -REPLY_COMMIT && sw.dx <= -REPLY_COMMIT) globalThis.DeadropNative?.haptic?.('light');   // felt as the swipe reaches "reply"
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) sw.bubble.style.transform = `translateX(${sw.dx}px)`;
 }, { passive: true });
 
@@ -108,11 +110,11 @@ function endSwipe(commit) {
   if (!sw) return;
   const { msg, bubble, dx } = sw;
   sw = null;
-  bubble.style.transition = 'transform 0.18s ease-out';
+  bubble.style.transition = 'transform 0.38s cubic-bezier(0.34, 1.4, 0.64, 1)';   // springs back with a little overshoot
   bubble.style.transform = '';
-  setTimeout(() => { bubble.style.transition = ''; }, 200);
+  setTimeout(() => { bubble.style.transition = ''; }, 400);
   if (commit && dx <= -REPLY_COMMIT && msg.dataset.id) {
-    if (navigator.vibrate) try { navigator.vibrate(8); } catch { /* not supported */ }
+    if (!globalThis.DeadropNative && navigator.vibrate) try { navigator.vibrate(8); } catch { /* not supported */ }
     document.dispatchEvent(new CustomEvent('deadrop:reply', { detail: { id: msg.dataset.id } }));
   }
 }

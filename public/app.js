@@ -5,7 +5,7 @@ import { Messenger, REACTIONS, TTL_CHOICES, ttlLabel } from './core/messenger.js
 import { WrongPassphrase } from './core/store.js';
 import { parseInvite } from './core/crypto.js';
 import { canPost } from './core/groups.js';
-import { THEMES, PRO_THEMES, isProTheme, BACKDROPS, BUBBLES, isPro, backdrop, setBackdrop, bubbleStyle, setBubbleStyle, refreshLook, currentTheme, applyTheme, fxEnabled, setFxEnabled, h, icon, iconBtn, toast, sheet, confirmDialog, displayName, avatar, timeFmt, sameDay, listTime, dayLabel, logo, passField } from './ui/dom.js';
+import { THEMES, PRO_THEMES, isProTheme, BACKDROPS, BUBBLES, isPro, backdrop, setBackdrop, bubbleStyle, setBubbleStyle, refreshLook, currentTheme, applyTheme, fxEnabled, setFxEnabled, h, icon, iconBtn, toast, sheet, confirmDialog, displayName, avatar, timeFmt, sameDay, listTime, dayLabel, logo, passField, TEXT_STEPS, TEXT_NAMES, textSize, setTextSize, systemTextAvailable, haptic } from './ui/dom.js';
 import * as vaultUi from './ui/vault.js';
 import * as devicesUi from './ui/devices.js';
 import * as pushUi from './ui/push.js';
@@ -436,7 +436,7 @@ function buildView(thread) {
     input.value = ''; grow();
     try {
       if (ui.editing) { const id = ui.editing; setEditing(null); await M.editMessage(c.id, id, text); }
-      else { const links = sendLinks(); await M.sendText(c.id, text, links); finishReply(links); stick(true); }
+      else { const links = sendLinks(); haptic('light'); await M.sendText(c.id, text, links); finishReply(links); stick(true); }
     } catch (ex) { input.value = text; grow(); toast(ex.message); }
     input.focus();
   }
@@ -772,6 +772,10 @@ function drawMessages(s, thread, peer, forceBottom) {
         thread ? h('button', { class: 'thread-link', type: 'button', onclick: () => startReply(m.id, true) }, 'Reply') : null,
         count ? h('button', { class: 'thread-link' + (newer ? ' fresh' : ''), type: 'button', onclick: () => (mine.length === 1 ? openThread(m.id, mine[0].peer) : showThreads()) }, icon('thread', 13), ` ${count} ${count === 1 ? 'reply' : 'replies'}`, newer ? h('span', { class: 'new-pill' }, `${newer} new`) : null) : null) : null));
   }
+  // A message that just arrived (not on screen in the last draw) slides in; the first draw of a chat does not animate.
+  const seen = s.deadropSeen;
+  s.deadropSeen = new Set(shown.map((m) => m.id));
+  if (seen) for (const el of out) if (el.dataset?.id && !seen.has(el.dataset.id)) el.classList.add('arrive');
   s.replaceChildren(...out);
   watchRows(s);
   if (nearBottom) stickTo(s, true);
@@ -853,7 +857,7 @@ function showActions(m) {
   const s = sheet('Message', [
     h('p', { class: 'action-quote clip-2' }, plain(m.body) || m.file?.name || ''),
     locked ? null : h('div', { class: 'react-row', role: 'group', 'aria-label': 'React' }, REACTIONS.map((emoji) =>
-      h('button', { class: 'react-pick' + (m.reactions?.me === emoji ? ' on' : ''), type: 'button', 'aria-label': 'React ' + emoji, onclick: () => { s.close(); M.react(cid, m.id, emoji).catch(oops); } }, emoji))),
+      h('button', { class: 'react-pick' + (m.reactions?.me === emoji ? ' on' : ''), type: 'button', 'aria-label': 'React ' + emoji, onclick: () => { s.close(); haptic('select'); M.react(cid, m.id, emoji).catch(oops); } }, emoji))),
     h('div', { class: 'actions' },
       locked ? null : act('Reply', () => startReply(m.id, !!ui.thread)),
       !ui.thread && !locked && canThread(m) && act('Reply in thread', () => startReply(m.id, true)),
@@ -1196,11 +1200,26 @@ function showSettings() {
   const fx = h('input', { type: 'checkbox', role: 'switch' });
   fx.checked = fxEnabled();
   fx.addEventListener('change', () => setFxEnabled(fx.checked));
+  // Text size: five steps, or follow the iPhone's own text size.
+  const ts0 = textSize();
+  const range = h('input', { type: 'range', min: 0, max: TEXT_STEPS.length - 1, step: 1, 'aria-label': 'Text size', class: 'text-range' });
+  range.value = ts0 === 'system' ? 1 : ts0;
+  const tsName = h('span', { class: 'text-size-name' });
+  const sysSw = h('input', { type: 'checkbox', role: 'switch' });
+  sysSw.checked = ts0 === 'system';
+  const showTs = () => { range.disabled = sysSw.checked; tsName.textContent = sysSw.checked ? 'iPhone setting' : TEXT_NAMES[+range.value]; };
+  range.addEventListener('input', () => { setTextSize(+range.value); haptic('select'); showTs(); });
+  sysSw.addEventListener('change', () => { setTextSize(sysSw.checked ? 'system' : +range.value); showTs(); });
+  showTs();
+  const textGroup = h('section', { class: 'group' }, h('h3', {}, 'Text size'),
+    h('div', { class: 'text-size' }, h('span', { class: 'a-small', 'aria-hidden': 'true' }, 'A'), range, h('span', { class: 'a-big', 'aria-hidden': 'true' }, 'A')),
+    tsName,
+    systemTextAvailable() ? h('label', { class: 'toggle' }, h('span', {}, native ? 'Match iPhone text size' : 'Match system text size'), sysSw) : null);
   const pro = isPro();
   const themeCard = ([id, label], locked) => h('button', { class: 'theme-card' + (locked ? ' locked' : ''), type: 'button', role: 'radio', 'data-theme': id, 'aria-checked': String(id === currentTheme()),
     'aria-label': locked ? `${label}, Deadrop Pro` : null, onclick: () => {
       if (locked) return openPro(`The ${label} theme is part of Deadrop Pro.`);
-      applyTheme(id);
+      applyTheme(id); haptic('select');
       M.syncTheme(id).catch(() => {});
       for (const b of themes.children) b.setAttribute('aria-checked', String(b.dataset.theme === id));
     } }, h('span', { class: 'demo' }, 'Hey'), h('span', { class: 'demo me' }, 'Hello!'), h('span', { class: 'theme-name' }, label, locked ? h('span', { class: 'pro-tag' }, 'PRO') : null));
@@ -1231,6 +1250,7 @@ function showSettings() {
     h('section', { class: 'group' }, h('h3', {}, 'Theme'), themes,
       h('label', { class: 'toggle' }, h('span', {}, 'Animated background'), fx),
       h('label', { class: 'toggle' }, h('span', {}, 'Morphing preview text'), morphSw)),
+    textGroup,
     proSection,
     h('section', { class: 'group' },
       h('h3', {}, 'Privacy'),
