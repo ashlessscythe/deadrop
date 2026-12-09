@@ -8,8 +8,18 @@
 //   POST   /relay/v1/report                 anyone: JSON report, answered 204
 //   GET    /relay/v1/reports                operator: all stored reports (Authorization: Bearer REPORTS_TOKEN)
 //   DELETE /relay/v1/reports/<id>           operator: remove one report once handled
-//   POST   /relay/v1/reports/close          operator: body {"sid":"<mailbox id>"} erases that mailbox on this relay
+//   POST   /relay/v1/reports/close          operator: body {"sid":"<mailbox id>","corroboration":"<why>"} erases that mailbox on this relay
+//   GET    /relay/v1/reports/closes         operator: the record of mailboxes closed, with the corroboration given
 // Without the REPORTS_TOKEN secret the operator routes answer 404.
+//
+// Report content is an unverified lead. It is never, by itself, grounds for closing a mailbox. Anyone can
+// send a report about any identity key, and the messages in it are typed by the reporter: nothing proves the
+// reporter ever talked to that person or that the messages are real (docs/REPORTS.md). So closing takes a
+// `corroboration`: what independent evidence, outside the report content, justifies it. It is kept with the
+// close in its own record (not with the reports) for CLOSE_TTL.
+//
+// At most PER_KEY reports about one identity key are stored at once. Past that a report is answered as if it
+// were stored (204) but dropped, so a flood about one person neither piles up nor learns what landed.
 //
 // New reports also send the operator a short email (REPORT_EMAIL binding, Cloudflare Email Service),
 // at most one per MAIL_GAP. It says only how many reports are waiting and their reasons: no names,
@@ -21,6 +31,9 @@ const DAY = 86400e3;
 export const REPORT_TTL = 90 * DAY;
 export const MAX_REPORT = 64 * 1024;     // bytes of JSON per report
 export const MAX_REPORTS = 10000;        // stored at once; past this new reports are refused (507)
+export const PER_KEY = 25;               // stored reports about one identity key; more are answered 204 and dropped
+export const CLOSE_TTL = 365 * DAY;      // how long the record of a close is kept
+export const MAX_CORROBORATION = 2000;
 export const REASONS = ['spam', 'harassment', 'sexual', 'violence', 'illegal', 'other'];
 const MAX_MESSAGES = 20, MAX_TEXT = 2000, MAX_NOTE = 1000, MAX_NAME = 48;
 const SID = /^[A-Za-z0-9_-]{22}$/;
@@ -55,9 +68,12 @@ export class Reports extends DurableObject {
     const store = this.ctx.storage;
     const count = (await store.get('count')) || 0;
     if (count >= MAX_REPORTS) return 507;
+    const about = 'k:' + report.reported.key;
+    const n = (await store.get(about)) || 0;
+    if (n >= PER_KEY) return 204;   // same answer as a stored report: a flooder cannot tell
     const day = Math.floor(Date.now() / DAY) * DAY;
     const id = crypto.randomUUID();
-    await store.put({ count: count + 1, ['r:' + id]: { id, day: new Date(day).toISOString().slice(0, 10), at: day, ...report } });
+    await store.put({ count: count + 1, [about]: n + 1, ['r:' + id]: { id, day: new Date(day).toISOString().slice(0, 10), at: day, ...report } });
     if ((await store.getAlarm()) === null) await store.setAlarm(Date.now() + DAY);
     this.ctx.waitUntil(this.#mail());
     return 204;
@@ -86,18 +102,41 @@ export class Reports extends DurableObject {
   }
   async remove(id) {
     const store = this.ctx.storage;
-    if (!(await store.get('r:' + id))) return 404;
+    const r = await store.get('r:' + id);
+    if (!r) return 404;
     await store.delete('r:' + id);
     await store.put('count', Math.max(0, ((await store.get('count')) || 1) - 1));
+    const about = 'k:' + r.reported?.key, n = (await store.get(about)) || 0;
+    if (n > 1) await store.put(about, n - 1); else await store.delete(about);
     return 204;
+  }
+  /** Keep the operator's record of a close: when, which mailbox, and the corroboration they gave. */
+  async logClose(sid, corroboration) {
+    const store = this.ctx.storage;
+    const day = Math.floor(Date.now() / DAY) * DAY;
+    const id = crypto.randomUUID();
+    await store.put('c:' + id, { id, day: new Date(day).toISOString().slice(0, 10), at: day, sid, corroboration });
+    if ((await store.getAlarm()) === null) await store.setAlarm(Date.now() + DAY);
+  }
+  async closes() {
+    return [...(await this.ctx.storage.list({ prefix: 'c:' })).values()].sort((a, b) => b.at - a.at).map(({ at, ...c }) => c);
   }
   async alarm() {
     const store = this.ctx.storage;
-    const old = [...(await store.list({ prefix: 'r:' }))].filter(([, r]) => Date.now() - r.at > REPORT_TTL).map(([k]) => k);
+    const now = Date.now();
+    const old = [
+      ...[...(await store.list({ prefix: 'r:' }))].filter(([, r]) => now - r.at > REPORT_TTL),
+      ...[...(await store.list({ prefix: 'c:' }))].filter(([, c]) => now - c.at > CLOSE_TTL),
+      ...(await store.list({ prefix: 'k:' })),   // recounted below from the reports that are left
+    ].map(([k]) => k);
     for (let i = 0; i < old.length; i += 128) await store.delete(old.slice(i, i + 128));
-    const left = (await store.list({ prefix: 'r:' })).size;
-    await store.put('count', left);
-    if (left) await store.setAlarm(Date.now() + DAY);
+    const left = [...(await store.list({ prefix: 'r:' })).values()];
+    const per = {};
+    for (const r of left) if (r.reported?.key) per['k:' + r.reported.key] = (per['k:' + r.reported.key] || 0) + 1;
+    const counts = Object.entries(per);
+    for (let i = 0; i < counts.length; i += 128) await store.put(Object.fromEntries(counts.slice(i, i + 128)));
+    await store.put('count', left.length);
+    if (left.length || (await store.list({ prefix: 'c:', limit: 1 })).size) await store.setAlarm(now + DAY);
   }
 }
 
@@ -134,10 +173,17 @@ export async function handleReports(request, env, url, reply, mailbox) {
   if (url.pathname === '/relay/v1/reports' && request.method === 'GET') {
     return new Response(JSON.stringify(await reports().list(), null, 2), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   }
+  if (url.pathname === '/relay/v1/reports/closes' && request.method === 'GET') {
+    return new Response(JSON.stringify(await reports().closes(), null, 2), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
   if (url.pathname === '/relay/v1/reports/close' && request.method === 'POST') {
-    let sid;
-    try { sid = (await request.json()).sid; } catch { /* bad body */ }
-    if (!SID.test(sid || '')) return reply(400);
+    // A report alone never closes a mailbox: the operator must say what else backs it up (see the top of this file).
+    let body;
+    try { body = await request.json(); } catch { /* bad body */ }
+    const sid = body?.sid;
+    const why = typeof body?.corroboration === 'string' ? body.corroboration.trim() : '';
+    if (!SID.test(sid || '') || !why || why.length > MAX_CORROBORATION) return reply(400);
+    await reports().logClose(sid, why);
     await mailbox(sid).close();
     return reply(204);
   }

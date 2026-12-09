@@ -79,7 +79,9 @@ assert.ok(!JSON.stringify(r).includes('Alice'), 'nothing about the reporter');
 step('report holds the reason, note, messages and reported mailbox; contact is blocked');
 
 // --- operator closes the reported mailbox ---
-const res = await fetch(base + '/relay/v1/reports/close', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ sid: r.reported.sid }) });
+const res0 = await fetch(base + '/relay/v1/reports/close', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ sid: r.reported.sid }) });
+assert.equal(res0.status, 400, 'no close without a corroboration');
+const res = await fetch(base + '/relay/v1/reports/close', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: JSON.stringify({ sid: r.reported.sid, corroboration: 'e2e test' }) });
 assert.equal(res.status, 204);
 assert.equal((await fetch(base + '/relay/v1/reports/' + r.id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + TOKEN } })).status, 204);
 step('operator can close the reported mailbox and clear the report');

@@ -56,7 +56,7 @@ Linked devices (1.4, `docs/SYNC.md`): link by QR with a 6-digit check, every dev
 | `src/relay.js` | The relay |
 
 ### Encryption
-- **Pairing**: X3DH-style triple Diffie-Hellman on X25519, mixed with an ML-KEM-768 shared secret (the PQXDH idea), so the session key holds unless both are broken. The inviter's key bundle is stored on the relay encrypted under a key that exists only in the QR code; the scanner's identity key is sent encrypted. A relay never sees an identity key.
+- **Pairing**: X3DH-style triple Diffie-Hellman on X25519, mixed with an ML-KEM-768 shared secret (the PQXDH idea), so the session key holds unless both are broken. The inviter's key bundle is stored on the relay encrypted under a key that exists only in the QR code; the scanner's identity key is sent encrypted. A relay never sees an identity key on the messaging path (an abuse report, below, is the one exception).
 - **Messages**: Signal Double Ratchet (HKDF-SHA-256 root chain, HMAC-SHA-256 message chains), XChaCha20-Poly1305, identity keys bound as associated data, plaintext padded to size buckets. Forward secrecy and post-compromise security come from the ratchet. The ongoing ratchet is classical; only the handshake is post-quantum.
 - **At rest**: a random master key encrypts every IndexedDB record; it is wrapped by Argon2id (32 MiB, 3 passes) of the passphrase. Record keys in the clear are random ids only.
 
@@ -65,7 +65,7 @@ A mailbox is a Durable Object addressed by a random id. The owner authenticates 
 
 ### What the operator holds (and does not)
 The aim is that an operator asked for records has nothing useful to give.
-- **Never collected:** IP addresses, names, keys, message content, who is in which group. The relay code does not log (`test/static.test.mjs` fails the build if it does) and Cloudflare log collection is off (`observability` disabled).
+- **Never collected on the messaging path:** IP addresses, names, keys, message content, who is in which group. The one exception is an abuse report, which a person chooses to send and which holds the reported contact's name, identity key, mailbox address and, if included, recent messages as text, for up to 90 days (see "Abuse reports"). The relay code does not log (`test/static.test.mjs` fails the build if it does) and Cloudflare log collection is off (`observability` disabled).
 - **Never in a URL:** mailbox ids and tokens travel in request bodies and the WebSocket subprotocol header.
 - **Files:** encrypted chunks wait in the recipient's mailbox until fetched (then deleted) or for 7 days, capped at 200 MB per mailbox and 128 MB from any one sender. The relay sees their padded size and which send token stored them, nothing else.
 - **Stored per mailbox:** a hash of the owner token; the send tokens; queued ciphertext with the send token it arrived on and a day-rounded date; the highest message id handed out (reserved in blocks of 1000); a day-rounded "last seen"; and, only if push is switched on, one push address for that browser.
@@ -85,10 +85,13 @@ Contact sheet, "Report…": the person picks a reason, may add a note, and choos
 The operator reads and acts on them with the `REPORTS_TOKEN` Worker secret (without it these routes answer 404):
 ```
 curl -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports
-curl -X POST -H "Authorization: Bearer $REPORTS_TOKEN" -d '{"sid":"<reported.sid>"}' https://deadrop.tonysapps.info/relay/v1/reports/close   # erase the reported mailbox
+curl -X POST -H "Authorization: Bearer $REPORTS_TOKEN" -d '{"sid":"<reported.sid>","corroboration":"<independent evidence>"}' https://deadrop.tonysapps.info/relay/v1/reports/close   # erase the reported mailbox
+curl -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports/closes                    # record of closes, with the corroboration given
 curl -X DELETE -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports/<id>                           # handled
 ```
 Closing a mailbox only works when the reported person's mailbox is on this relay (`reported.relay`).
+
+**Report content is an unverified lead. It is never, by itself, grounds for closing a mailbox.** Anyone can send a report about any identity key, and the messages in it are typed by the reporter; nothing proves they are real (why, and what was considered: [docs/REPORTS.md](docs/REPORTS.md)). So `close` answers 400 unless the body has a `corroboration`: what independent evidence, outside the report's content, justifies it. The relay keeps it with the close for a year (`GET /relay/v1/reports/closes`). At most 25 reports about one identity key are stored at once; more are answered as if stored and dropped.
 
 Each new report also emails deadrop@notice.tonysapps.info (at most one email per 15 minutes) through the `REPORT_EMAIL` send_email binding, from relay@notice.tonysapps.info. The email says only how many reports are waiting and their reasons. The sender domain must be onboarded to Cloudflare Email Sending; if it is not, the email fails quietly and reports are still stored.
 
