@@ -552,7 +552,7 @@ div.quote { cursor: inherit; }
 /* matrix preview text (ui/morph.js) */
 .morph-real { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .morph-glyphs { color: var(--accent); font-family: var(--font-ui, ui-monospace, monospace); transition: color 0.4s; }
-.morph-glyphs.settled { color: inherit; }
+.morph-glyphs.settled { color: inherit; font-family: inherit; }   /* once decoded, the preview reads in the chat's font */
 
 /* ---------- theme fonts (bundled in fonts/, SIL OFL 1.1; see fonts/LICENSE.md) ---------- */
 @font-face { font-family: 'DD Space Grotesk'; src: url('fonts/space-grotesk.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
@@ -708,7 +708,7 @@ html[data-font="caveat"], .font-card[data-font="caveat"] { --font: 'DD Caveat', 
 html[data-font="dancing"], .font-card[data-font="dancing"] { --font: 'DD Dancing Script', cursive; --font-adjust: 1.18; }
 html[data-font="shantell"], .font-card[data-font="shantell"] { --font: 'DD Shantell Sans', 'Comic Sans MS', cursive; --font-adjust: 0.98; }
 html[data-font] body { font-family: var(--font); }
-html[data-font] :is(.body, .contact-preview, .note-body, .check-text, .composer textarea, .note-editor) { font-size: calc(1em * var(--font-adjust, 1)); }
+html[data-font] :is(.body, .contact-preview, .contact-name, .head-name, .note-title, .note-body, .check-text, .composer textarea, .note-editor) { font-size: calc(1em * var(--font-adjust, 1)); }
 html[data-font] .composer textarea { font-size: max(16px, calc(1em * var(--font-adjust, 1))); }
 .fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.5rem; }
 .font-sub { font-family: var(--font-ui); font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 0.2rem; }
