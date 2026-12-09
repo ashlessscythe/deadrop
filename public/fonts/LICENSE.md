@@ -16,6 +16,12 @@ Every font here is under the SIL Open Font License 1.1 (text below). Latin subse
 - `sora.woff2`: Sora. Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
 - `space-grotesk.woff2`: Space Grotesk. Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 - `syne.woff2`: Syne. Copyright 2019 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface)
+- `caveat.woff2`: Caveat. Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+- `comic-neue-400.woff2`, `comic-neue-700.woff2`: Comic Neue. Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)
+- `dancing-script.woff2`: Dancing Script. Copyright 2016 The Dancing Script Project Authors (https://github.com/googlefonts/DancingScript), with Reserved Font Name 'Dancing Script'.
+- `fira-code.woff2`: Fira Code. Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
+- `shantell-sans.woff2`: Shantell Sans. Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
+- `vt323.woff2`: VT323. Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)
 
 ---
 

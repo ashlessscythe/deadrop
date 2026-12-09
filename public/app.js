@@ -5,7 +5,7 @@ import { Messenger, REACTIONS, TTL_CHOICES, ttlLabel } from './core/messenger.js
 import { WrongPassphrase } from './core/store.js';
 import { parseInvite } from './core/crypto.js';
 import { canPost } from './core/groups.js';
-import { THEMES, PRO_THEMES, isProTheme, BACKDROPS, BUBBLES, isPro, backdrop, setBackdrop, bubbleStyle, setBubbleStyle, refreshLook, currentTheme, applyTheme, fxEnabled, setFxEnabled, h, icon, iconBtn, toast, sheet, confirmDialog, displayName, avatar, timeFmt, sameDay, listTime, dayLabel, logo, passField, TEXT_STEPS, TEXT_NAMES, textSize, setTextSize, systemTextAvailable, haptic } from './ui/dom.js';
+import { THEMES, PRO_THEMES, isProTheme, BACKDROPS, BUBBLES, isPro, backdrop, setBackdrop, bubbleStyle, setBubbleStyle, refreshLook, currentTheme, applyTheme, fxEnabled, setFxEnabled, h, icon, iconBtn, toast, sheet, confirmDialog, displayName, avatar, timeFmt, sameDay, listTime, dayLabel, logo, passField, TEXT_STEPS, TEXT_NAMES, textSize, setTextSize, systemTextAvailable, haptic, FONTS, currentFont, setFont } from './ui/dom.js';
 import * as vaultUi from './ui/vault.js';
 import * as devicesUi from './ui/devices.js';
 import * as pushUi from './ui/push.js';
@@ -1215,6 +1215,21 @@ function showSettings() {
     h('div', { class: 'text-size' }, h('span', { class: 'a-small', 'aria-hidden': 'true' }, 'A'), range, h('span', { class: 'a-big', 'aria-hidden': 'true' }, 'A')),
     tsName,
     systemTextAvailable() ? h('label', { class: 'toggle' }, h('span', {}, native ? 'Match iPhone text size' : 'Match system text size'), sysSw) : null);
+  // Font: the theme's own, console fonts, and handwritten/fun ones. Locked Pro fonts stay visible and open the Pro dialog.
+  const fontCard = ([id, label, , tier]) => {
+    const locked = tier === 'pro' && !isPro();
+    return h('button', { class: 'font-card' + (locked ? ' locked' : ''), type: 'button', role: 'radio', 'data-font': id || null, 'data-theme': id ? null : currentTheme(),
+      'aria-checked': String(id === currentFont()), 'aria-label': locked ? `${label}, Deadrop Pro` : label, onclick: () => {
+        if (locked) return openPro(`The ${label} font is part of Deadrop Pro.`);
+        setFont(id); haptic('select');
+        for (const b of fontsEl.querySelectorAll('.font-card')) b.setAttribute('aria-checked', String((b.dataset.font || '') === id));
+      } },
+      h('span', { class: 'sample' }, id === 'vt323' || FONTS.find((f) => f[0] === id)?.[2] === 'console' ? '> hello_' : 'Hey there!'),
+      h('span', { class: 'font-name' }, label, locked ? h('span', { class: 'pro-tag' }, 'PRO') : null));
+  };
+  const fontsGroup = (title, kinds) => [h('p', { class: 'font-sub' }, title), h('div', { class: 'fonts' }, FONTS.filter((f) => kinds.includes(f[2]) && (f[3] !== 'pro' || proAvailable())).map(fontCard))];
+  const fontsEl = h('section', { class: 'group', role: 'radiogroup', 'aria-label': 'Font' }, h('h3', {}, 'Font'),
+    fontsGroup('Theme', ['free']), fontsGroup('Console', ['console']), fontsGroup('Handwritten & fun', ['fun']));
   const pro = isPro();
   const themeCard = ([id, label], locked) => h('button', { class: 'theme-card' + (locked ? ' locked' : ''), type: 'button', role: 'radio', 'data-theme': id, 'aria-checked': String(id === currentTheme()),
     'aria-label': locked ? `${label}, Deadrop Pro` : null, onclick: () => {
@@ -1251,6 +1266,7 @@ function showSettings() {
       h('label', { class: 'toggle' }, h('span', {}, 'Animated background'), fx),
       h('label', { class: 'toggle' }, h('span', {}, 'Morphing preview text'), morphSw)),
     textGroup,
+    fontsEl,
     proSection,
     h('section', { class: 'group' },
       h('h3', {}, 'Privacy'),

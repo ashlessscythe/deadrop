@@ -13,6 +13,7 @@ export const PERKS = [
   '6 more themes: Blackout, Toxic, Glacier, Blood Moon, Vapor and Circuit',
   '5 animated backgrounds for any theme: digital rain, starfield, snow, embers and fireflies',
   '4 more message bubble styles: round, sharp, terminal and glass',
+  '7 more fonts: Fira Code, Geist Mono, Martian Mono, Red Hat Mono, Caveat, Dancing Script and Shantell Sans',
   'Link up to 5 devices (2 without Pro)',
 ];
 export const FREE = 'Messaging, groups, files, backups, passkeys and every privacy and security feature are the same for everyone and always free, along with 2 linked devices and the 8 standard themes. If Pro ever ends, nothing stops working: you just cannot link another device.';
