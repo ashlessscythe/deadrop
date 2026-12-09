@@ -85,6 +85,41 @@ step('mouse drag onto a folder');
 }
 step('hold to select, multi-select, multi-drag');
 
+// A long list: carrying a note from the bottom up to the top edge scrolls the list up to the folder.
+{
+  for (let i = 1; i <= 12; i++) {
+    await p.click('.pane.chat > .bar .icon-btn[aria-label="New note, list or folder"]');
+    await p.click('dialog.sheet .action:has-text("New note")');
+    await p.fill('.note-title-input', `Filler ${i}`);
+    await p.click('.note-edit button[type=submit]');
+    await p.click('.pane.chat > .bar .icon-btn[aria-label="Back to notes"]');
+    await p.waitForSelector('.notes-list');
+  }
+  const page = p.locator('.note-page.notes-index');
+  await page.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const last = p.locator('.note-item').last();
+  const lastTitle = await last.locator('.contact-name .clip').innerText();
+  const b = await last.boundingBox();
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  const barBottom = await p.locator('.pane.chat > .bar').evaluate((el) => el.getBoundingClientRect().bottom);
+  await touch('touchStart', x, y); await p.waitForTimeout(550);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', x, y + ((barBottom + 15 - y) * i) / 10);
+  await p.waitForFunction(() => document.querySelector('.note-page.notes-index').scrollTop === 0, null, { timeout: 5000 });
+  await p.waitForSelector('.folder-row.drop-over');
+  await touch('touchEnd');
+  await p.waitForFunction(() => document.querySelector('.folder-row .contact-preview')?.textContent === '4 notes');
+  const named = () => p.locator('.note-item').filter({ has: p.locator('.contact-name .clip', { hasText: new RegExp(`^${lastTitle}$`) }) });
+  assert.equal(await named().count(), 0);
+  // Put it back out so the rest of the test sees three notes in the folder.
+  await p.click('.folder-row:has-text("Personal")');
+  await named().locator('.contact').click({ modifiers: ['Control'] });
+  await p.click('.select-bar .btn:has-text("Move")');
+  await p.click('dialog.sheet .move-to .action:has-text("Notes & lists")');
+  await p.click('.pane.chat > .bar .icon-btn[aria-label="Back to notes & lists"]');
+  await p.waitForSelector('.folder-row:has-text("3 notes")');
+}
+step('dragging near the top scrolls the list up');
+
 // Inside the folder: select one, move it out with the sheet.
 await p.click('.folder-row:has-text("Personal")');
 await p.waitForSelector('.pane.chat > .bar .head-name:has-text("Personal")');
@@ -116,12 +151,12 @@ await p.reload();
 await p.fill('#pass', 'device passphrase'); await p.click('button[type=submit]'); await p.waitForSelector('.shell');
 await p.click('.notes-row');
 await p.waitForSelector('.folder-row:has-text("Home")');
-assert.deepEqual(await titles(), ['Groceries']);
+assert.deepEqual((await titles()).filter((t) => !t.startsWith('Filler')), ['Groceries']);
 await p.click('.folder-row:has-text("Home")');
 await p.click('.pane.chat > .bar .icon-btn[aria-label="Folder options"]');
 await p.click('dialog.sheet .action:has-text("Delete folder")');
 await p.click('dialog.sheet .action:has-text("keep its notes")');
-await p.waitForFunction(() => !document.querySelector('.folder-row') && document.querySelectorAll('.note-item').length === 3);
+await p.waitForFunction(() => !document.querySelector('.folder-row') && document.querySelectorAll('.note-item').length === 15);
 step('rename, reload, delete folder keeping notes');
 
 assert.deepEqual(problems, []);
