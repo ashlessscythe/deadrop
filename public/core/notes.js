@@ -514,6 +514,9 @@ export class Notes {
   /** The shared notes of one chat (`chatKey`), in the same order. */
   forChat(key) { return key ? this.#sorted((n) => chatKey(n.chat) === key) : []; }
 
+  /** Every note and list on this device, private and shared (for search, core/search.js). */
+  all() { return this.#sorted(() => true); }
+
   #sorted(keep) {
     const now = this.#now();
     return [...this.#all.values()].filter((n) => keep(n) && (!n.expiresAt || n.expiresAt > now)).sort((a, b) => (!!b.pinned - !!a.pinned) || b.updatedAt - a.updatedAt);
