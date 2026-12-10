@@ -76,4 +76,70 @@ await test('a chat does not repeat an exchange until it has had every one', () =
   for (const u of Object.values(state.used)) assert.equal(new Set(u).size, u.length);
 });
 
+// A seeded random source, so the statistics below are the same on every run.
+function seeded(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const afternoon = new Date(2026, 11, 10, 16, 30).getTime();   // local time, like the phone
+
+function unreadCheck(ops, now) {
+  const msgs = ops.filter((o) => o.store === 'messages');
+  const byConv = new Map();
+  for (const o of msgs) {
+    assert.ok(o.value.ts <= now, 'a message in the future');
+    if (o.value.from !== 'me' && !o.value.read) { const cid = o.key.slice(0, o.key.lastIndexOf(':')); byConv.set(cid, (byConv.get(cid) || 0) + 1); }
+  }
+  for (const o of ops) {
+    const cid = o.store === 'contacts' ? o.key : o.store === 'kv' && o.key.startsWith('group:') ? 'g_' + o.key.slice(6) : null;
+    if (cid) assert.equal(o.value.unread || 0, byConv.get(cid) || 0, 'an unread count that does not match its messages');
+  }
+  return { unread: [...byConv.values()].reduce((a, b) => a + b, 0), newest: Math.max(...msgs.map((o) => o.value.ts)) };
+}
+
+await test('a new decoy usually has something from today, often still unread, with matching counts', () => {
+  let withUnread = 0, today = 0;
+  const N = 60;
+  for (let i = 0; i < N; i++) {
+    const { unread, newest } = unreadCheck(decoyOps({ name: 'A', relay: 'https://r.example', now: afternoon, rand: seeded(i + 1) }), afternoon);
+    if (unread) withUnread++;
+    if (newest > afternoon - 86400e3) today++;
+  }
+  assert.ok(withUnread > N / 2, `only ${withUnread}/${N} decoys have an unread message`);
+  assert.ok(today > N * 0.8, `only ${today}/${N} decoys have a message from the last day`);
+});
+
+await test('a top-up after a day or more brings something recent, and keeps counts right', async () => {
+  let recent = 0;
+  const N = 40;
+  for (let i = 0; i < N; i++) {
+    const rand = seeded(1000 + i);
+    const ops = decoyOps({ name: 'A', relay: 'https://r.example', now: afternoon - 3 * 86400e3, rand });
+    const db = new Map(ops.map((o) => [o.store + '/' + o.key, o.value]));
+    const more = await topUpOps(async (s, k) => db.get(s + '/' + k), afternoon, rand);
+    const msgs = more.filter((o) => o.store === 'messages').map((o) => o.value);
+    for (const m of msgs) assert.ok(m.ts > afternoon - 3 * 86400e3 && m.ts <= afternoon);
+    if (msgs.length && Math.max(...msgs.map((m) => m.ts)) > afternoon - 86400e3) recent++;
+    for (const o of more.filter((x) => x.store === 'contacts' || x.key.startsWith('group:'))) {
+      const cid = o.store === 'contacts' ? o.key : 'g_' + o.key.slice(6);
+      const fresh = msgs.filter((m, j) => more.filter((x) => x.store === 'messages')[j].key.startsWith(cid + ':') && m.from !== 'me' && !m.read).length;
+      assert.equal(o.value.unread, (db.get(o.store + '/' + o.key).unread || 0) + fresh);
+    }
+  }
+  assert.ok(recent > N * 0.8, `only ${recent}/${N} top-ups brought a message from the last day`);
+});
+
+await test('a damaged decoy state skips what is broken and still moves on', async () => {
+  const ops = decoyOps({ name: 'A', relay: 'https://r.example', now });
+  const db = new Map(ops.map((o) => [o.store + '/' + o.key, o.value]));
+  const state = db.get('kv/' + STATE_KEY);
+  const [first] = Object.keys(state.roles);
+  db.set('kv/' + STATE_KEY, { ...state, iks: 'nope', used: { [first]: [999, -1, 'x', 0, 0] } });
+  const get = async (s, k) => { if (k === first) throw new Error('broken record'); return db.get(s + '/' + k); };
+  const later = now + 10 * 86400e3;
+  const more = await topUpOps(get, later);
+  const next = more.find((o) => o.key === STATE_KEY).value;
+  assert.equal(next.at, later);
+  assert.deepEqual(next.iks, []);
+  assert.ok(!more.some((o) => o.store === 'messages' && o.key.startsWith('g_')), 'the group grew without its members');
+  assert.ok(more.some((o) => o.store === 'messages'), 'nothing grew');
+});
+
 console.log(`${n} decoy tests passed`);

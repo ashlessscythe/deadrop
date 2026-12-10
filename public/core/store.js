@@ -94,6 +94,12 @@ export class Store {
     await Store.#editVault(db, (old) => ({ duress: dummyDuress(), ...old, v: 1, kdf, salt, wrapped: seal(kek, mk, VAULT_AD) }));
   }
 
+  /** Vaults made before 1.6 get their dummy duress slot at the first unlock, whichever way it happens. */
+  static async #ensureDuress(db, vault) {
+    if ((vault || await getVault(db))?.duress) return;
+    await Store.#editVault(db, (v) => ({ ...v, duress: v.duress || dummyDuress() })).catch(() => {});
+  }
+
   /** Read, change and write the vault record in one transaction. */
   static #editVault(db, fn) {
     const tx = db.transaction('meta', 'readwrite');
@@ -144,6 +150,7 @@ export class Store {
       if (!entry) throw new Error('That passkey is not set up for this device.');
       let mk;
       try { mk = open(passkeyKek(prf, entry.salt), entry.wrapped, passkeyAd(entry.id)); } catch { throw new Error('That passkey could not unlock this device. Use your passphrase.'); }
+      await Store.#ensureDuress(db);
       await Store.#renewTrust(db);
       return new Store(db, mk);
     } catch (e) { db.close(); throw e; }
@@ -172,7 +179,7 @@ export class Store {
     let mk;
     try { mk = open(kek, vault.wrapped, VAULT_AD); } catch { /* not the passphrase */ }
     if (mk) {
-      if (!vault.duress) await Store.#editVault(db, (v) => ({ ...v, duress: v.duress || dummyDuress() })).catch(() => {});   // vaults made before 1.6
+      await Store.#ensureDuress(db, vault);
       await Store.#renewTrust(db);
       return new Store(db, mk);
     }
@@ -253,6 +260,7 @@ export class Store {
       if (!t || t.locked) { db.close(); return null; }
       if (t.expires && Date.now() > t.expires) { await Store.#editMeta(db, 'trust', () => undefined); db.close(); return null; }
       const mk = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: t.iv, additionalData: TRUST_AD }, t.key, t.wrapped));
+      await Store.#ensureDuress(db);
       return new Store(db, mk);
     } catch { db.close(); return null; }
   }
@@ -277,6 +285,13 @@ export class Store {
     const vault = await getVault(this.#db);
     const kek = await deriveKek(current, vault.salt, vault.kdf);
     try { open(kek, vault.wrapped, VAULT_AD); } catch { throw new WrongPassphrase(); }
+    // A passphrase the duress slot also opens would always unlock the real vault, so the decoy could never
+    // be reached. Every vault has a slot (a dummy one when no PIN is set), so this check runs either way.
+    if (PIN_RE.test(next) && vault.duress) {
+      let same = false;
+      try { open(await deriveKek(next, vault.duress.salt, vault.kdf), vault.duress.wrapped, DURESS_AD); same = true; } catch { /* good */ }
+      if (same) throw new Error('Choose a passphrase that is not your duress PIN.');
+    }
     await Store.#writeVault(this.#db, this.#mk, next, KDF_DEFAULT);
   }
 
