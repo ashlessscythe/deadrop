@@ -21,6 +21,8 @@ import { MAX_FILE, sizeLabel } from './core/files.js';
 import { replyLinks, place, threadsOf, threadMembers } from './core/threads.js';
 import { usable, groupAvatar, groupStatus, closedReason, showNewGroup, showGroup } from './ui/groups.js';
 import { native, relayOrigin } from './core/platform.js';
+import { messageIndex, addMessage, searchMessages, searchNotes, searchChats } from './core/search.js';
+import { searchBar, searchButton, searchRows } from './ui/search.js';
 
 const VERSION = '0.9.0';
 onProChange(() => refreshLook());
@@ -32,7 +34,7 @@ let M = null;               // unlocked Messenger
 let pendingInvite = null;   // invite link the app was opened with
 let N = null;               // private notes and lists of the unlocked vault (core/notes.js)
 let formatOpen = false;    // the format bar stays open across chats once shown
-const ui = { notes: null, notesView: null, notesState: notesUi.indexState(), chat: null, thread: null, threadPeer: null, fresh: new Set(), msgs: [], editing: null, replyTo: null, replyThread: false, els: {} };
+const ui = { search: null, notes: null, notesView: null, notesState: notesUi.indexState(), chat: null, thread: null, threadPeer: null, fresh: new Set(), msgs: [], editing: null, replyTo: null, replyThread: false, els: {} };
 
 // ---------- boot ----------
 
@@ -215,16 +217,15 @@ function showMain() {
   const list = h('ul', { class: 'contacts', role: 'list', onclick: (e) => { if (e.target === e.currentTarget && (ui.chat || ui.notes)) closeChat(); } });
   const dot = h('span', { class: 'dot', role: 'img' });
   const chat = h('main', { class: 'pane chat' });
-  const shell = h('div', { class: 'shell' },
-    h('aside', { class: 'pane list' },
-      h('header', { class: 'bar' },
-        h('h1', { class: 'brand', role: 'button', tabindex: '0', title: 'Close chat', onclick: () => { if (ui.chat || ui.notes) closeChat(); },
-          onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && (ui.chat || ui.notes)) { e.preventDefault(); closeChat(); } } }, 'Deadrop', dot),
-        iconBtn('plus', 'New chat, group, note or list', showNew),
-        iconBtn('gear', 'Settings', showSettings)),
-      list),
-    chat);
-  ui.els = { shell, list, dot, chat };
+  const listBar = h('header', { class: 'bar' },
+    h('h1', { class: 'brand', role: 'button', tabindex: '0', title: 'Close chat', onclick: () => { if (ui.chat || ui.notes) closeChat(); },
+      onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && (ui.chat || ui.notes)) { e.preventDefault(); closeChat(); } } }, 'Deadrop', dot),
+    searchButton(openSearch),
+    iconBtn('plus', 'New chat, group, note or list', showNew),
+    iconBtn('gear', 'Settings', showSettings));
+  const shell = h('div', { class: 'shell' }, h('aside', { class: 'pane list' }, listBar, list), chat);
+  ui.search = null;
+  ui.els = { shell, list, dot, chat, listBar, barKids: [...listBar.childNodes] };
   root.replaceChildren(shell);
   N = new Notes(M.store, notesChanged);
   N.me = M.me;
@@ -285,6 +286,7 @@ function showMain() {
     }
   });
   M.addEventListener('message', (e) => {
+    searchSaw(e.detail.cid, e.detail.msg);
     if (e.detail.cid !== ui.chat) return;
     const i = ui.msgs.findIndex((m) => m.id === e.detail.msg.id);
     if (i >= 0) ui.msgs[i] = e.detail.msg; else ui.msgs.push(e.detail.msg);
@@ -292,6 +294,7 @@ function showMain() {
     renderChatHead();   // the Threads badge
   });
   M.addEventListener('removed', (e) => {
+    searchSaw(e.detail.cid, null, e.detail.id);
     if (e.detail.cid !== ui.chat) return;
     ui.msgs = ui.msgs.filter((m) => m.id !== e.detail.id);
     if (ui.thread === e.detail.id) closeThread();   // the message the thread hangs on is gone
@@ -343,6 +346,7 @@ function renderList() {
 }
 
 function drawList() {
+  if (ui.search) return drawSearch();
   const contacts = [...M.contacts.values(), ...M.groups.values()].sort((a, b) => (b.last?.ts || b.createdAt) - (a.last?.ts || a.createdAt));
   const notesRow = N ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotesTop()) : null;
   if (!contacts.length) {
@@ -371,6 +375,93 @@ function drawList() {
         h('span', { class: 'contact-side' },
           h('span', { class: 'contact-time' }, c.last ? listTime(c.last.ts) : ''),
           c.unread ? h('span', { class: 'badge', 'aria-label': `${c.unread} unread` }, String(c.unread > 99 ? '99+' : c.unread)) : null)));
+  }));
+}
+
+// ---------- search (core/search.js, ui/search.js) ----------
+// Everything is searched on this device. Opening search decrypts the vault's messages into memory once
+// (kept current from the messenger's events while search stays open); notes are already in memory.
+// Nothing about a search is stored or sent. Cancel or Lock drops it all.
+
+function openSearch() {
+  if (ui.search) { ui.search.field?.focus(); return; }
+  const s = { q: '', index: null, field: null, timer: 0 };
+  ui.search = s;
+  const bar = searchBar({ onInput: (q) => { s.q = q; clearTimeout(s.timer); s.timer = setTimeout(() => { if (ui.search === s) renderList(); }, 120); }, onClose: closeSearch });
+  s.field = bar.field;
+  ui.els.listBar.replaceChildren(...bar.els);
+  ui.els.listBar.classList.add('searching');
+  renderList();
+  s.field.focus();
+  M.store.entries('messages').then((entries) => {
+    if (ui.search !== s) return;
+    s.index = messageIndex(entries, (cid) => !!M.conversation(cid)?.gid);
+    renderList();
+  }).catch(() => { if (ui.search === s) { toast('Messages could not be searched.'); s.index = new Map(); renderList(); } });
+}
+
+function closeSearch() {
+  if (!ui.search) return;
+  clearTimeout(ui.search.timer);
+  ui.search = null;   // the decrypted copy goes with it
+  ui.els.listBar.classList.remove('searching');
+  ui.els.listBar.replaceChildren(...ui.els.barKids);
+  renderList();
+}
+
+/** Keep the open search's copy of the messages current: a new or changed message, or (msg null) a removed one. */
+function searchSaw(cid, msg, removedId) {
+  const s = ui.search;
+  if (!s?.index) return;
+  if (!msg) s.index.delete(cid + ':' + removedId);
+  else {
+    const group = !!M.conversation(cid)?.gid;
+    const byId = group ? new Map([...s.index.values()].filter((r) => r.cid === cid).map((r) => [r.m.id, r.m])) : null;
+    addMessage(s.index, cid, msg, byId);
+  }
+  if (s.q.trim()) { clearTimeout(s.timer); s.timer = setTimeout(() => { if (ui.search === s) renderList(); }, 250); }
+}
+
+function drawSearch() {
+  const s = ui.search;
+  const q = s.q;
+  const convs = [...M.contacts.values(), ...M.groups.values()];
+  const r = {
+    q, ready: !!s.index,
+    chats: searchChats(convs.map((c) => ({ cid: c.id, name: displayName(c), c })), q).map((x) => x.c),
+    notes: N ? searchNotes(N.all().filter((n) => !n.chat || M.cidOfChat(n.chat)), q) : { hits: [], more: false },
+    msgs: s.index ? searchMessages(s.index, q, { keep: (cid) => !!M.conversation(cid) }) : { hits: [], more: false },
+  };
+  const noteWhere = (n) => {
+    if (n.chat) { const c = M.conversation(M.cidOfChat(n.chat)); return c ? (c.gid ? `in ${c.name || 'a group'}` : `with ${displayName(c)}`) : ''; }
+    const f = N.folderOf(n);
+    return f ? `in ${N.folder(f)?.name || 'a folder'}` : '';
+  };
+  ui.els.list.replaceChildren(...searchRows(r, {
+    on: { chat: (cid) => openChat(cid), message: openHit, note: (id) => openNotes(id, false, null) },
+    who: (cid, from) => M.memberName(cid, from),
+    conv: (cid) => M.conversation(cid),
+    noteWhere,
+    current: { chat: ui.chat, note: ui.notes, msg: s.shown },
+  }));
+}
+
+/** Open the chat a found message is in, opening its thread if it is in one, and show it. */
+async function openHit(hit) {
+  const s = ui.search;
+  if (s) s.shown = hit.m.id;
+  await openChat(hit.cid);
+  if (ui.chat !== hit.cid) return;
+  const conv = M.conversation(hit.cid);
+  const m = ui.msgs.find((x) => x.id === hit.m.id);
+  if (!m) return toast('That message is not here any more');
+  const where = place(m, new Map(ui.msgs.map((x) => [x.id, x])), !!conv?.gid);
+  if (where && !where.hidden) openThread(where.root, where.peer);
+  // After the chat has settled at its newest message, stop following the bottom and go to this one.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const sc = ui.els.scroller;
+    if (sc) follow(sc).pinned = false;
+    jumpTo(m.id);
   }));
 }
 
@@ -1362,7 +1453,7 @@ async function lockNow() {
   try { await M.store.lockTrust(); } catch { /* nothing to lock */ }   // a trusted device asks again after Lock now
   M.lock();
   M = null;
-  ui.chat = null; ui.thread = null; ui.msgs = [];
+  ui.chat = null; ui.thread = null; ui.msgs = []; ui.search = null;
   for (const d of document.querySelectorAll('dialog')) d.close();
   showUnlock();
 }
