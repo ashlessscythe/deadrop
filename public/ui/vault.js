@@ -1,7 +1,7 @@
 // Unlock and backup extras: Face ID / passkey unlock, trusting a device, the duress PIN, encrypted backup export and restore.
 // The contract for the three exported functions is in docs/SPEC.md (section V).
 
-import { Store, PIN_RE, StorageBusy } from '../core/store.js';
+import { Store, NEW_PIN_RE, StorageBusy } from '../core/store.js';
 import { decoyOps } from '../core/decoy.js';
 import { deriveKek, KDF_DEFAULT } from '../core/crypto.js';
 import { exportBackup, decryptBackup, restoreOps, backupFileName, BackupError, MIN_BACKUP_PASSPHRASE, MAX_BACKUP_FILE } from '../core/backup.js';
@@ -243,7 +243,8 @@ export async function quickUnlockOffer(M) {
 // Inside the decoy this section looks and behaves the same, but only ever changes the decoy itself.
 
 const DURESS_ABOUT = 'A second PIN that opens a decoy instead of your chats. If someone makes you unlock Deadrop, type the PIN where your passphrase goes. They see a few weeks of everyday chats and notes, and your real chats stay locked.';
-const DURESS_LIMITS = 'It only helps when Deadrop asks for your passphrase. With Face ID or Stay unlocked on, Deadrop opens your real chats without asking, and anyone holding your phone up to your face gets in. It does not hide the decoy from someone who copies the phone’s storage with forensic tools.';
+const DURESS_LIMITS = 'It only helps when Deadrop asks for your passphrase. With Face ID or Stay unlocked on, Deadrop opens your real chats without asking, and anyone holding your phone up to your face gets in. It does not hide the decoy from someone who copies the phone’s storage with forensic tools, and a shorter PIN makes that easier: they can try every 6-digit PIN. 8 digits is safest.';
+const OLD_PIN = 'Your PIN was set when 4 or 5 digits were allowed. If it is that short, change it to 6 to 8 digits. 8 is safest.';
 
 async function quickWayIn() {
   try {
@@ -256,22 +257,22 @@ async function quickWayIn() {
 }
 
 function showDuress(M, done) {
-  const p1 = passField('Duress PIN (4 to 8 digits)', 'off', 'du1');
+  const p1 = passField('Duress PIN (6 to 8 digits, 8 is safest)', 'off', 'du1');
   const p2 = passField('Repeat duress PIN', 'off', 'du2');
-  for (const f of [p1, p2]) { f.input.inputMode = 'numeric'; f.input.minLength = 4; f.input.maxLength = 8; f.input.pattern = '[0-9]*'; }
+  for (const f of [p1, p2]) { f.input.inputMode = 'numeric'; f.input.minLength = 6; f.input.maxLength = 8; f.input.pattern = '[0-9]*'; }
   const err = h('p', { class: 'error', role: 'alert' });
   const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Turn on');
   const form = h('form', { class: 'stack', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
     const pin = p1.input.value;
-    if (!PIN_RE.test(pin)) return void (err.textContent = 'Use 4 to 8 digits.');
+    if (!NEW_PIN_RE.test(pin)) return void (err.textContent = 'Use 6 to 8 digits.');
     if (pin !== p2.input.value) return void (err.textContent = 'The two PINs do not match.');
     btn.disabled = true; btn.textContent = 'Making the decoy…';
     try {
       if (M.store.decoy) {
         await deriveKek(pin, new Uint8Array(16), KDF_DEFAULT);   // the same wait as the real thing
-        await M.store.put('kv', 'duress', { setAt: Date.now() });
+        await M.store.put('kv', 'duress', { setAt: Date.now(), digits: pin.length });
       } else {
         const { leftover } = await M.store.setDuress(pin, decoyOps({ name: M.profile?.name || '', settings: M.settings || {}, relay: M.mailbox.relay }));
         if (leftover) { toast('Duress PIN is on. Close Deadrop in your other tabs to finish deleting the old decoy.', 6000); s.close(); return done(); }
@@ -299,9 +300,11 @@ function duressBlock(M) {
   const err = h('p', { class: 'error', role: 'alert' });
   const row = h('div', { class: 'row' });
   async function render() {
-    let on = false;
-    try { on = !!(await M.store.get('kv', 'duress')); } catch { /* closed */ }
-    const w = on ? await quickWayIn() : '';
+    let entry = null;
+    try { entry = await M.store.get('kv', 'duress'); } catch { /* closed */ }
+    const on = !!entry;
+    // Face ID or Stay unlocked first (they bypass the PIN entirely), then a PIN that may be too short.
+    const w = on ? (await quickWayIn()) || (entry.digits >= 6 ? '' : OLD_PIN) : '';
     warn.textContent = w; warn.hidden = !w;
     info.textContent = on ? 'On. Typing the duress PIN where your passphrase goes opens the decoy.' : DURESS_ABOUT;
     // replaceChildren() turns null into the text "null", so the Turn off button is only passed when it exists.

@@ -46,9 +46,13 @@ await shot(alice, '01-set-pin.png');
 await alice.page.fill('#du1', '12ab');
 await alice.page.fill('#du2', '12ab');
 await alice.page.click('dialog[data-kind=duress] button[type=submit]');
-await alice.page.waitForSelector('dialog[data-kind=duress] .error:has-text("4 to 8 digits")');
-await alice.page.fill('#du1', '24680');
+await alice.page.waitForSelector('dialog[data-kind=duress] .error:has-text("6 to 8 digits")');
+await alice.page.fill('#du1', '24680');   // 5 digits: allowed at unlock for old PINs, not for a new one
 await alice.page.fill('#du2', '24680');
+await alice.page.click('dialog[data-kind=duress] button[type=submit]');
+await alice.page.waitForSelector('dialog[data-kind=duress] .error:has-text("6 to 8 digits")');
+await alice.page.fill('#du1', '246802');
+await alice.page.fill('#du2', '246802');
 await alice.page.click('dialog[data-kind=duress] button[type=submit]');
 await alice.page.waitForSelector('dialog[data-kind=duress]', { state: 'detached', timeout: 30000 });
 await alice.page.waitForSelector('[data-duress=change]');
@@ -62,7 +66,7 @@ assert.ok(!realNames.includes('Mom'), 'the decoy leaked into the real vault');
 // the PIN opens the decoy
 await lock(alice);
 await alice.page.waitForTimeout(3000);   // let the toast go
-assert.equal(await unlock(alice, '24680'), 1, 'the PIN did not open anything');
+assert.equal(await unlock(alice, '246802'), 1, 'the PIN did not open anything');
 assert.equal(await alice.page.locator('.quick-unlock').count(), 0, 'the decoy offers Face ID');
 await alice.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
 const decoyNames = await names(alice);
@@ -110,7 +114,7 @@ step('the passphrase opens the real vault; the decoy left no trace in it');
 // a wrong PIN is just a wrong passphrase
 await closeSheets(alice);
 await lock(alice);
-assert.equal(await unlock(alice, '11111'), 0);
+assert.equal(await unlock(alice, '111111'), 0);
 assert.match(await alice.page.locator('.card .error').innerText(), /Wrong passphrase/);
 step('a wrong PIN says wrong passphrase');
 
@@ -122,7 +126,7 @@ await alice.page.click('dialog.sheet >> nth=-1 >> button.danger');
 await alice.page.waitForSelector('[data-duress=set]');
 await closeSheets(alice);
 await lock(alice);
-assert.equal(await unlock(alice, '24680'), 0);
+assert.equal(await unlock(alice, '246802'), 0);
 const dbs = await alice.page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
 assert.deepEqual(dbs, ['deadrop']);
 step('turning the PIN off deletes the decoy, and the PIN stops working');
@@ -271,6 +275,40 @@ await bob.page.click('dialog.sheet >> nth=-1 >> button.danger');
 await bob.page.waitForSelector('text=finish erasing');
 await release();
 step('a blocked erase says so instead of reporting success');
+
+// ---- a PIN set before 1.6.2 may be 4 or 5 digits: it still opens its decoy, and Settings asks for a longer one ----
+const carol = await user('Carol', 'carol has a long passphrase');
+await carol.page.evaluate(async (pass) => {
+  // Make the slot and decoy database the way 1.6 did for the PIN 4321, by hand.
+  const { Store } = await import('./core/store.js');
+  const { seal, deriveKek, storeKey } = await import('./core/crypto.js');
+  const { utf8, pack, randomBytes } = await import('./core/bytes.js');
+  const { decoyOps } = await import('./core/decoy.js');
+  const dmk = randomBytes(32), key = storeKey(dmk);
+  const ddb = await new Promise((r) => { const q = indexedDB.open('deadrop-d', 2); q.onupgradeneeded = () => { for (const n of ['meta', 'kv', 'contacts', 'invites', 'messages', 'outbox', 'files']) q.result.createObjectStore(n); }; q.onsuccess = () => r(q.result); });
+  await new Promise((r) => { const tx = ddb.transaction(['meta', 'kv', 'contacts', 'invites', 'messages', 'outbox', 'files'], 'readwrite'); for (const o of decoyOps({ name: 'Carol', relay: location.origin })) tx.objectStore(o.store).put(seal(key, pack(o.value), utf8(o.store + ':' + o.key)), o.key); tx.oncomplete = r; });
+  ddb.close();
+  const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
+  const v = await new Promise((r) => { const q = db.transaction('meta').objectStore('meta').get('vault'); q.onsuccess = () => r(q.result); });
+  const salt = randomBytes(16);
+  v.duress = { salt, wrapped: seal(await deriveKek('4321', salt, v.kdf), dmk, utf8('deadrop/v1/duress')) };
+  await new Promise((r) => { const tx = db.transaction('meta', 'readwrite'); tx.objectStore('meta').put(v, 'vault'); tx.oncomplete = r; });
+  db.close();
+  const s = await Store.unlock(pass); await s.put('kv', 'duress', { setAt: Date.now() }); s.close();
+}, carol.pass);
+await settings(carol);
+await carol.page.waitForSelector('[data-duress=warning]:has-text("4 or 5 digits")');
+await closeSheets(carol);
+await lock(carol);
+assert.equal(await unlock(carol, '4321'), 1, 'an old 4-digit PIN no longer opens its decoy');
+await carol.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+await lock(carol);
+assert.equal(await unlock(carol, carol.pass), 1);
+await setPin(carol, '86420864');
+await settings(carol);
+assert.equal(await carol.page.locator('[data-duress=warning]:visible').count(), 0, 'the short-PIN warning stays after a new PIN');
+await closeSheets(carol);
+step('an old 4-digit PIN still opens its decoy; Settings asks for 6 to 8 digits until it is changed');
 
 await browser.close();
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

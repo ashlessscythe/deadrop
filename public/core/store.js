@@ -32,8 +32,13 @@ const BUSY = 'Close Deadrop in your other tabs and windows, then try again.';
 /** Another tab or window holds the database open, so it cannot be deleted yet. The delete still happens once it lets go. */
 export class StorageBusy extends Error {}
 const DURESS_AD = utf8('deadrop/v1/duress');
-/** A duress PIN is 4 to 8 digits. Only an entry of that shape is also tried against the duress slot. */
+/**
+ * The shape of an entry that is also tried against the duress slot at unlock: 4 to 8 digits, so PINs set
+ * before 1.6.2 keep working. A new PIN needs 6 to 8 (NEW_PIN_RE): with a copy of the vault record, every
+ * 4-digit PIN can be tried in minutes, which would find the PIN and prove a decoy exists (docs/SPEC.md, D2).
+ */
 export const PIN_RE = /^[0-9]{4,8}$/;
+export const NEW_PIN_RE = /^[0-9]{6,8}$/;
 const STORES = ['meta', 'kv', 'contacts', 'invites', 'messages', 'outbox', 'files'];
 const VAULT_AD = utf8('deadrop/v1/vault');
 const PASSKEY_INFO = utf8('deadrop/v1/passkey');
@@ -250,7 +255,7 @@ export class Store {
    */
   async setDuress(pin, ops) {
     if (this.#decoy) throw new Error('Could not change this setting.');
-    if (!PIN_RE.test(pin)) throw new Error('Use 4 to 8 digits.');
+    if (!NEW_PIN_RE.test(pin)) throw new Error('Use 6 to 8 digits.');
     const vault = await getVault(this.#db);
     let same = false;
     try { open(await deriveKek(pin, vault.salt, vault.kdf), vault.wrapped, VAULT_AD); same = true; } catch { /* good: it is not the passphrase */ }
@@ -268,7 +273,7 @@ export class Store {
     } finally { ddb.close(); }
     const salt = randomBytes(16);
     const dkek = await deriveKek(pin, salt, vault.kdf);
-    await this.#writeDuress({ salt, wrapped: seal(dkek, dmk, DURESS_AD) }, { setAt: Date.now(), db: target });
+    await this.#writeDuress({ salt, wrapped: seal(dkek, dmk, DURESS_AD) }, { setAt: Date.now(), db: target, digits: pin.length });
     try { if (live) await deleteDb(live); } catch { return { leftover: true }; }
     return { leftover: false };
   }
