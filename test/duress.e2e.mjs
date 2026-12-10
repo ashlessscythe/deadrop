@@ -37,6 +37,7 @@ const shot = async (u, file) => { if (shots) await u.page.screenshot({ path: `${
 
 const alice = await user('Alice', 'correct horse battery staple');
 await settings(alice);
+assert.doesNotMatch(await alice.page.locator('.vault').innerText(), /\bnull\b/, 'Settings show the word null');
 await alice.page.click('[data-duress=set]');
 await alice.page.waitForSelector('dialog[data-kind=duress]');
 await shot(alice, '01-set-pin.png');
