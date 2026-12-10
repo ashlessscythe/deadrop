@@ -3,3 +3,4 @@ node_modules/
 .dev.vars
 native/www/
 .DS_Store
+public/version.json

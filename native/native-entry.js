@@ -274,6 +274,9 @@ globalThis.DeadropNative = Object.freeze({
   /** This app's own version, as the App Store shows it (for example "1.0"). */
   async version() { try { return (await App.getInfo()).version || null; } catch { return null; } },
 
+  /** This app's version and build number, as the native app reports them: { version: "1.5.3", build: "136" }. */
+  async info() { try { const { version, build } = await App.getInfo(); return { version: version || null, build: build || null }; } catch { return { version: null, build: null }; } },
+
   /** Calls fn(true) when the app comes to the front and fn(false) when it goes to the background. */
   onActive(fn) { App.addListener('appStateChange', ({ isActive }) => fn(isActive)).catch(() => {}); },
 });
