@@ -126,7 +126,7 @@ Until a pair is connected, messages between them are not delivered; the group he
 - Restored contacts have no session. The app shows them as "Reconnect needed" (workstream G renders this); pairing again with the same person re-attaches the new session to the existing contact and history, which the engine already does by matching identity keys.
 - The restore screen says this in one or two plain sentences before the person starts.
 
-### V4a. Automatic backups (Deadrop Pro, 1.5.4)
+### V4a. Automatic backups (Deadrop Pro)
 - Settings › Backup › "Set up automatic backups": a schedule (every day or every week), a backup passphrase (at least 12 characters, twice), then a folder. Pro only; without Pro the button opens the Pro dialog, and an existing setup shows as paused.
 - The passphrase is not stored. Its Argon2id key, with the salt and KDF parameters it was made with, is kept as kv `autobackup` in the encrypted store (`core/autobackup.js`), so later backups need no passphrase. Every file is an ordinary V2 backup (the header carries that salt), built by the same allow-list (V3), and opens with "Restore a backup" and the passphrase.
 - Where: in the iPhone, iPad and Mac app, a folder picked in Files (iCloud Drive or any other provider), kept as a bookmark by the app's `BackupFolder` plugin (`native/ios/App/App/BackupFolder.swift`). On the web, a folder through the File System Access API (Chromium browsers); its handle lives in a separate IndexedDB database `deadrop-backup-folder`, deleted with "Erase everything".
