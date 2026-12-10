@@ -136,6 +136,75 @@ const slot = await alice.page.evaluate(async () => {
 assert.deepEqual(slot, { salt: 16, wrapped: 72 });
 step('the vault record always has a duress slot of the same size');
 
+// the passphrase can never become the duress PIN (that would always open the real vault, never the decoy)
+async function setPin(u, pin) {
+  await settings(u);
+  await u.page.click('[data-duress=set], [data-duress=change]');
+  await u.page.fill('#du1', pin);
+  await u.page.fill('#du2', pin);
+  await u.page.click('dialog[data-kind=duress] button[type=submit]');
+  await u.page.waitForSelector('dialog[data-kind=duress]', { state: 'detached', timeout: 30000 });
+  await closeSheets(u);
+}
+async function changePass(u, cur, next) {
+  await settings(u);
+  const form = u.page.locator('form:has(#cp0)');
+  await form.locator('#cp0').fill(cur);
+  await form.locator('#cp1').fill(next);
+  await form.locator('#cp2').fill(next);
+  await form.locator('button[type=submit]').click();
+  await u.page.waitForFunction(() => document.querySelector('#cp0')?.value === '' || document.querySelector('form:has(#cp0) .error')?.textContent, null, { timeout: 30000 });
+  const err = await form.locator('.error').innerText();
+  await closeSheets(u);
+  return err;
+}
+assert.equal(await unlock(alice, alice.pass), 1);
+await setPin(alice, '13572468');
+assert.match(await changePass(alice, alice.pass, '13572468'), /not your duress PIN/);
+await lock(alice);
+assert.equal(await unlock(alice, '13572468'), 1);
+await alice.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+await lock(alice);
+assert.equal(await unlock(alice, alice.pass), 1);
+step('changing the passphrase to the duress PIN is refused; both still open what they did');
+
+assert.equal(await changePass(alice, alice.pass, '97531864'), '');
+await lock(alice);
+assert.equal(await unlock(alice, '13572468'), 1);
+await alice.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+await lock(alice);
+assert.equal(await unlock(alice, '97531864'), 1);
+assert.deepEqual(await names(alice), realNames);
+step('another all-digit passphrase is fine, and the PIN still opens the decoy');
+
+await settings(alice);
+await alice.page.click('[data-duress=off]');
+await alice.page.click('dialog.sheet >> nth=-1 >> button.danger');
+await alice.page.waitForSelector('[data-duress=set]');
+await closeSheets(alice);
+assert.equal(await changePass(alice, '97531864', '24682468'), '');
+await lock(alice);
+assert.equal(await unlock(alice, '24682468'), 1);
+step('with no PIN set, any all-digit passphrase is allowed (the dummy slot never matches)');
+
+// a vault from before 1.6 gets its dummy slot however it is unlocked, here by a trusted device
+await alice.page.evaluate(async () => {
+  const { Store } = await import('./core/store.js');
+  const s = await Store.unlock('24682468'); await s.enableTrust(7); s.close();
+  const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
+  await new Promise((r) => { const tx = db.transaction('meta', 'readwrite'); const os = tx.objectStore('meta'); const g = os.get('vault'); g.onsuccess = () => { const v = g.result; delete v.duress; os.put(v, 'vault'); }; tx.oncomplete = r; });
+  db.close();
+});
+await alice.page.reload();
+await alice.page.waitForSelector('.shell');
+const migrated = await alice.page.evaluate(async () => {
+  const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
+  const v = await new Promise((r) => { const q = db.transaction('meta').objectStore('meta').get('vault'); q.onsuccess = () => r(q.result); });
+  return v.duress?.wrapped?.length;
+});
+assert.equal(migrated, 72);
+step('an old vault gets its duress slot on a trusted-device unlock too');
+
 await browser.close();
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('duress e2e passed');

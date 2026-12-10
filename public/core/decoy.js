@@ -205,6 +205,30 @@ function startTimes(rand, n, from, to) {
   return [...out.values()].sort((a, b) => a - b);
 }
 
+/**
+ * A start time in the last day, between 8 am and 9 pm and after `from`, leaving time for a reply before
+ * `now`. Mostly in the last few hours, so it is often still unread. Null when there is no such time
+ * (early in the morning, the last day may hold only yesterday evening; just after a top-up, nothing).
+ */
+function recentStart(rand, from, now) {
+  const lo = Math.max(from, now - DAY), hi = now - 10 * MIN;
+  for (let tries = 0; tries < 60; tries++) {
+    const span = rand() < 0.7 ? UNREAD_HOURS * 3600e3 : DAY;
+    const d = new Date(now - rand() * span); d.setHours(0, 0, 0, 0);
+    const t = d.getTime() + (8 + rand() * 13) * 60 * MIN;
+    if (t > lo && t < hi) return t;
+  }
+  return null;
+}
+
+/** A role, picked in proportion to how often its kind of chat gets messages. */
+function busyPick(rand, roles) {
+  const total = roles.reduce((x, [, r]) => x + ROLES[r].perWeek, 0);
+  let x = rand() * total;
+  for (const [key, r] of roles) if ((x -= ROLES[r].perWeek) < 0) return key;
+  return roles[roles.length - 1]?.[0];
+}
+
 /** The messages of one exchange starting at `t`. Lines that would land in the future are left out. */
 function exchange(rand, ep, t, now, who, group) {
   const out = [], vars = {};
@@ -222,13 +246,18 @@ function exchange(rand, ep, t, now, who, group) {
 }
 
 /** New messages for one chat between `from` and `now`, and the episode list it has now used. */
-function grow(rand, role, used, from, now, who) {
+function grow(rand, role, used, from, now, who, recent = false) {
   const r = ROLES[role];
   const weeks = (now - from) / (7 * DAY);
-  const n = Math.min(r.eps.length, Math.floor(r.perWeek * weeks + rand()));
+  let n = Math.min(r.eps.length, Math.floor(r.perWeek * weeks + rand()));
+  const fresh = recent ? recentStart(rand, from, now) : null;
+  if (fresh) n = Math.max(n, 1);
   if (n < 1) return { msgs: [], used };
   const idx = nextEpisodes(rand, { total: r.eps.length, n }, used);
-  const msgs = startTimes(rand, idx.length, from, now).flatMap((t, i) => exchange(rand, r.eps[idx[i]], t, now, who, r.group));
+  const times = startTimes(rand, idx.length, from, now);
+  // The chat picked to be recent gets its newest exchange in the last day, as a phone in use would have.
+  if (fresh && !(times[times.length - 1] > now - DAY)) times[times.length - 1] = fresh;
+  const msgs = times.flatMap((t, i) => exchange(rand, r.eps[idx[i]], t, now, who, r.group));
   return { msgs, used: [...used.filter((i) => !idx.includes(i)), ...idx] };
 }
 
@@ -251,10 +280,11 @@ export function decoyOps({ name = '', settings = {}, relay, now = Date.now(), ra
   ];
   const state = { at: now, roles: {}, used: {}, iks: [] };
   const contacts = [], messages = [];
-  for (const [role, pname] of people) {
+  const recent = busyPick(rand, [...people.map(([role], i) => [i, role]), ['group', 'league']]);
+  for (const [i, [role, pname]] of people.entries()) {
     const id = newId();
     let msgs = [];
-    for (let i = 0; !msgs.length && i < 5; i++) ({ msgs, used: state.used[id] } = grow(rand, role, [], from, now, oneWho));
+    for (let k = 0; !msgs.length && k < 5; k++) ({ msgs, used: state.used[id] } = grow(rand, role, [], from, now, oneWho, recent === i));
     state.roles[id] = role;
     contacts.push({
       id, ik: C.genIdentity().pub, name: pname.slice(0, 48), alias: '', verified: rand() < 0.4, ttl: 0,
@@ -268,7 +298,7 @@ export function decoyOps({ name = '', settings = {}, relay, now = Date.now(), ra
   const leaguers = names.map(() => C.genIdentity().pub);
   const iks = leaguers.map(b64u);
   let gmsgs = [];
-  for (let i = 0; !gmsgs.length && i < 5; i++) ({ msgs: gmsgs, used: state.used['g_' + gid] } = grow(rand, 'league', [], from, now, groupWho(iks)));
+  for (let i = 0; !gmsgs.length && i < 5; i++) ({ msgs: gmsgs, used: state.used['g_' + gid] } = grow(rand, 'league', [], from, now, groupWho(iks), recent === 'group'));
   state.roles['g_' + gid] = 'league';
   state.iks = iks;
   const group = {
@@ -291,6 +321,19 @@ export function decoyOps({ name = '', settings = {}, relay, now = Date.now(), ra
   // Through the same allow-list and checks as a restored backup, so the decoy has the shape of a real vault.
   const contents = backupContents({ identity, profile: { name }, settings, contacts, messages, groups: [[`group:${gid}`, group]], notes }, now);
   const ops = restoreOps(contents, relay, now).map((o) => (o.store === 'contacts' ? { ...o, value: { ...o.value, ...fakeSession() } } : o));
+  // restoreOps marks everything read, which is right for a real backup. In the decoy, the last few hours'
+  // messages from others are still unread, as they would be on a phone nobody has looked at since.
+  const unread = new Map();
+  for (const o of ops) {
+    if (o.store !== 'messages' || o.value.from === 'me' || o.value.ts < now - UNREAD_HOURS * 3600e3) continue;
+    delete o.value.read;
+    const cid = o.key.slice(0, o.key.lastIndexOf(':'));
+    unread.set(cid, (unread.get(cid) || 0) + 1);
+  }
+  for (const o of ops) {
+    const cid = o.store === 'contacts' ? o.key : o.store === 'kv' && o.key.startsWith('group:') ? 'g_' + o.key.slice(6) : null;
+    if (cid && unread.has(cid)) o.value = { ...o.value, unread: unread.get(cid) };
+  }
   // As in a real group, the other members became contacts through it ("Met in Fantasy league").
   names.forEach((n, i) => {
     const id = newId();
@@ -306,23 +349,33 @@ export function decoyOps({ name = '', settings = {}, relay, now = Date.now(), ra
  * `get(store, key)` reads the decoy's records.
  */
 export async function topUpOps(get, now = Date.now(), rand = Math.random) {
-  const state = await get('kv', STATE_KEY);
-  if (!state || !Number.isFinite(state.at) || now - state.at < 6 * 3600e3) return [];
-  const from = Math.max(state.at, now - MAX_GAP_DAYS * DAY);
-  const ops = [], used = { ...state.used };
-  for (const [cid, role] of Object.entries(state.roles || {})) {
-    if (!ROLES[role]) continue;
-    const isGroup = cid.startsWith('g_');
-    const conv = await get(isGroup ? 'kv' : 'contacts', isGroup ? 'group:' + cid.slice(2) : cid);
-    if (!conv || conv.left || conv.removed || conv.closed) continue;   // the person deleted or left it
-    const { msgs, used: u } = grow(rand, role, used[cid] || [], Math.max(from, conv.last?.ts || 0), now, isGroup ? groupWho(state.iks) : oneWho);
-    used[cid] = u;
-    if (!msgs.length) continue;
-    const unread = msgs.filter((m) => m.from !== 'me' && !m.read).length;
-    const next = { ...conv, last: preview(msgs[msgs.length - 1]), unread: (conv.unread || 0) + unread };
-    ops.push({ store: isGroup ? 'kv' : 'contacts', key: isGroup ? 'group:' + cid.slice(2) : cid, value: next });
-    for (const m of msgs) ops.push({ store: 'messages', key: `${cid}:${m.id}`, value: m });
+  const raw = await get('kv', STATE_KEY);
+  if (!raw || typeof raw !== 'object' || !Number.isFinite(raw.at) || now - raw.at < 6 * 3600e3) return [];
+  // Read the state defensively: a damaged part skips that chat instead of freezing the whole decoy.
+  const iks = Array.isArray(raw.iks) ? raw.iks.filter((x) => typeof x === 'string') : [];
+  const roles = Object.entries(raw.roles && typeof raw.roles === 'object' ? raw.roles : {}).filter(([cid, role]) => ROLES[role] && (!cid.startsWith('g_') || iks.length >= 4));
+  const used = {};
+  for (const [cid, role] of roles) {
+    const u = raw.used?.[cid];
+    used[cid] = Array.isArray(u) ? [...new Set(u.filter((i) => Number.isInteger(i) && i >= 0 && i < ROLES[role].eps.length))] : [];
   }
-  ops.push({ store: 'kv', key: STATE_KEY, value: { ...state, at: now, used } });
+  const from = Math.max(Math.min(raw.at, now), now - MAX_GAP_DAYS * DAY);
+  const recent = now - raw.at >= DAY ? busyPick(rand, roles) : null;
+  const ops = [];
+  for (const [cid, role] of roles) {
+    try {
+      const isGroup = cid.startsWith('g_');
+      const key = isGroup ? 'group:' + cid.slice(2) : cid;
+      const conv = await get(isGroup ? 'kv' : 'contacts', key);
+      if (!conv || conv.left || conv.removed || conv.closed) continue;   // the person deleted or left it
+      const { msgs, used: u } = grow(rand, role, used[cid], Math.max(from, conv.last?.ts || 0), now, isGroup ? groupWho(iks) : oneWho, recent === cid);
+      used[cid] = u;
+      if (!msgs.length) continue;
+      const unread = msgs.filter((m) => m.from !== 'me' && !m.read).length;
+      ops.push({ store: isGroup ? 'kv' : 'contacts', key, value: { ...conv, last: preview(msgs[msgs.length - 1]), unread: (conv.unread || 0) + unread } });
+      for (const m of msgs) ops.push({ store: 'messages', key: `${cid}:${m.id}`, value: m });
+    } catch { /* this chat is skipped this time */ }
+  }
+  ops.push({ store: 'kv', key: STATE_KEY, value: { ...raw, at: now, used, iks } });
   return ops;
 }
