@@ -45,17 +45,19 @@ const webFolder = {
       if (ex?.name === 'AbortError') return null;
       throw new Error('Deadrop cannot use that folder. Choose another one.');
     }
-    await idb('readwrite', (s) => s.put(dir, 'folder'));
-    return { name: dir.name, ref: 'web' };
+    // Each vault keeps its own entry (the duress decoy has its own settings), named by a random id kept in its settings.
+    const ref = 'f' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    await idb('readwrite', (s) => s.put(dir, ref));
+    return { name: dir.name, ref };
   },
   /** Ask the browser for permission again (needs a tap). Resolves true when allowed. */
-  async allow() {
-    const dir = await idb('readonly', (s) => s.get('folder')).catch(() => null);
+  async allow(ref) {
+    const dir = await idb('readonly', (s) => s.get(ref)).catch(() => null);
     if (!dir) return false;
     try { return (await dir.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch { return false; }
   },
-  async write(_ref, bytes, name, keep) {
-    const dir = await idb('readonly', (s) => s.get('folder'));
+  async write(ref, bytes, name, keep) {
+    const dir = await idb('readonly', (s) => s.get(ref));
     if (!dir) throw new Error('The backup folder can no longer be found. Choose it again.');
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') throw new NeedsPermission();
     try {
@@ -68,7 +70,7 @@ const webFolder = {
     for (const n of toPrune(names, keep)) await dir.removeEntry(n).catch(() => {});
     return null;
   },
-  async forget() { await idb('readwrite', (s) => s.delete('folder')).catch(() => {}); },
+  async forget(ref) { if (ref) await idb('readwrite', (s) => s.delete(ref)).catch(() => {}); },
 };
 
 const nativeFolder = native?.backups && {
@@ -233,7 +235,7 @@ export function settingsBlock(M) {
       err.textContent = '';
       if (!isPro()) return openPro('Automatic backups are part of Deadrop Pro.');
       now.disabled = true; now.textContent = 'Backing up…';
-      if (!(await dest.allow())) { now.disabled = false; now.textContent = 'Back up now'; return void (err.textContent = PERMISSION); }
+      if (!(await dest.allow(rec.folder.ref))) { now.disabled = false; now.textContent = 'Back up now'; return void (err.textContent = PERMISSION); }
       try { await backUpIfDue(M, { force: true }); toast('Backup saved'); } catch (ex) { err.textContent = ex.message; }
       render();
     } }, 'Back up now');
@@ -250,12 +252,15 @@ export function settingsBlock(M) {
           let folder;
           try { folder = await dest.pick(); } catch (ex) { err.textContent = ex.message; return; }
           if (!folder) return;
-          try { await update(M, { folder: { name: folder.name, ref: folder.ref ?? null, icloud: !!folder.icloud }, error: '', tried: 0 }); } catch { err.textContent = 'Could not change the folder.'; }
+          try {
+            await update(M, { folder: { name: folder.name, ref: folder.ref ?? null, icloud: !!folder.icloud }, error: '', tried: 0 });
+            if (folder.ref !== rec.folder.ref) await dest.forget(rec.folder.ref);
+          } catch { err.textContent = 'Could not change the folder.'; }
           render();
         } }, 'Change folder'),
         h('button', { class: 'btn danger', type: 'button', 'data-auto': 'off', onclick: async () => {
           if (!(await confirmDialog('Turn off automatic backups?', 'Deadrop stops making backups and forgets the backup key. Backups already in the folder stay there and still open with their passphrase.', 'Turn off', true))) return;
-          try { await M.store.del('kv', AUTO_KEY); await dest.forget(); toast('Automatic backups are off'); } catch { err.textContent = 'Could not turn this off.'; }
+          try { await M.store.del('kv', AUTO_KEY); await dest.forget(rec.folder.ref); toast('Automatic backups are off'); } catch { err.textContent = 'Could not turn this off.'; }
           render();
         } }, 'Turn off'))].filter(Boolean));
   }

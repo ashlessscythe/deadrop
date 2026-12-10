@@ -123,8 +123,8 @@ await page.click('[aria-label="Settings"]');
 await page.click('[data-auto="off"]');
 await page.click('dialog[aria-label="Turn off automatic backups?"] button.danger');
 await page.waitForSelector('[data-auto="setup"]');
-const handle = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('deadrop-backup-folder', 1); r.onsuccess = () => { const g = r.result.transaction('h').objectStore('h').get('folder'); g.onsuccess = () => res(!!g.result); }; }));
-assert.equal(handle, false);
+const handles = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('deadrop-backup-folder', 1); r.onsuccess = () => { const g = r.result.transaction('h').objectStore('h').count(); g.onsuccess = () => res(g.result); }; }));
+assert.equal(handles, 0);
 assert.equal((await files()).filter((n) => n.startsWith('deadrop-auto-')).length, 5);
 step('turning off forgets the key and folder, and leaves the files');
 

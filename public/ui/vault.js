@@ -1,7 +1,9 @@
-// Unlock and backup extras: Face ID / passkey unlock, trusting a device, encrypted backup export and restore.
+// Unlock and backup extras: Face ID / passkey unlock, trusting a device, the duress PIN, encrypted backup export and restore.
 // The contract for the three exported functions is in docs/SPEC.md (section V).
 
-import { Store } from '../core/store.js';
+import { Store, PIN_RE } from '../core/store.js';
+import { decoyOps } from '../core/decoy.js';
+import { deriveKek, KDF_DEFAULT } from '../core/crypto.js';
 import { exportBackup, decryptBackup, restoreOps, backupFileName, BackupError, MIN_BACKUP_PASSPHRASE, MAX_BACKUP_FILE } from '../core/backup.js';
 import { randomBytes, b64u, unb64u, utf8, equal } from '../core/bytes.js';
 import { h, toast, sheet, confirmDialog, passField } from './dom.js';
@@ -236,6 +238,87 @@ export async function quickUnlockOffer(M) {
   return card;
 }
 
+// ---------- duress PIN (docs/SPEC.md, section D) ----------
+// A PIN typed where the passphrase goes opens a decoy: a separate vault of everyday chats and notes.
+// Inside the decoy this section looks and behaves the same, but only ever changes the decoy itself.
+
+const DURESS_ABOUT = 'A second PIN that opens a decoy instead of your chats. If someone makes you unlock Deadrop, type the PIN where your passphrase goes. They see a few weeks of everyday chats and notes, and your real chats stay locked.';
+const DURESS_LIMITS = 'It only helps when Deadrop asks for your passphrase. With Face ID or Stay unlocked on, Deadrop opens your real chats without asking, and anyone holding your phone up to your face gets in. It does not hide the decoy from someone who copies the phone’s storage with forensic tools.';
+
+async function quickWayIn() {
+  try {
+    const [keys, trust] = await Promise.all([Store.passkeys(), Store.trust()]);
+    const label = bio ? ((await bio.available()).label || 'Face ID') : 'Face ID';
+    if (trust) return 'Stay unlocked is on, so Deadrop opens your real chats without asking. Turn it off above for the duress PIN to work.';
+    if (keys.length) return `${label} is on, so Deadrop can open your real chats with your face or finger. Turn it off above if someone could make you unlock.`;
+  } catch { /* storage closed */ }
+  return '';
+}
+
+function showDuress(M, done) {
+  const p1 = passField('Duress PIN (4 to 8 digits)', 'off', 'du1');
+  const p2 = passField('Repeat duress PIN', 'off', 'du2');
+  for (const f of [p1, p2]) { f.input.inputMode = 'numeric'; f.input.minLength = 4; f.input.maxLength = 8; f.input.pattern = '[0-9]*'; }
+  const err = h('p', { class: 'error', role: 'alert' });
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Turn on');
+  const form = h('form', { class: 'stack', novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const pin = p1.input.value;
+    if (!PIN_RE.test(pin)) return void (err.textContent = 'Use 4 to 8 digits.');
+    if (pin !== p2.input.value) return void (err.textContent = 'The two PINs do not match.');
+    btn.disabled = true; btn.textContent = 'Making the decoy…';
+    try {
+      if (M.store.decoy) {
+        await deriveKek(pin, new Uint8Array(16), KDF_DEFAULT);   // the same wait as the real thing
+        await M.store.put('kv', 'duress', { setAt: Date.now() });
+      } else {
+        await M.store.setDuress(pin, decoyOps({ name: M.profile?.name || '', settings: M.settings || {}, relay: M.mailbox.relay }));
+      }
+      toast('Duress PIN is on');
+      s.close();
+      done();
+    } catch (ex) {
+      err.textContent = ex?.message && !(ex instanceof DOMException) ? ex.message : 'Could not turn this on.';
+      btn.disabled = false; btn.textContent = 'Turn on';
+    }
+  } },
+    h('p', { class: 'muted' }, DURESS_ABOUT),
+    h('p', { class: 'muted small' }, 'Choose a PIN that is not your passphrase. Setting a new PIN makes a fresh decoy. You can open the decoy with the PIN at any time and use it like a normal account, to add your own notes or chats.'),
+    h('p', { class: 'muted small', 'data-duress': 'limits' }, DURESS_LIMITS),
+    p1.el, p2.el, err, h('div', { class: 'row end' }, btn));
+  const s = sheet('Duress PIN', form);
+  s.el.dataset.kind = 'duress';
+  p1.input.focus();
+}
+
+function duressBlock(M) {
+  const info = h('p', { class: 'muted small' });
+  const warn = h('p', { class: 'error', 'data-duress': 'warning', hidden: true });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const row = h('div', { class: 'row' });
+  async function render() {
+    let on = false;
+    try { on = !!(await M.store.get('kv', 'duress')); } catch { /* closed */ }
+    const w = on ? await quickWayIn() : '';
+    warn.textContent = w; warn.hidden = !w;
+    info.textContent = on ? 'On. Typing the duress PIN where your passphrase goes opens the decoy.' : DURESS_ABOUT;
+    row.replaceChildren(
+      h('button', { class: 'btn', type: 'button', 'data-duress': on ? 'change' : 'set', onclick: () => showDuress(M, render) }, on ? 'Change duress PIN' : 'Set a duress PIN'),
+      on ? h('button', { class: 'btn danger', type: 'button', 'data-duress': 'off', onclick: async () => {
+        if (!(await confirmDialog('Turn off the duress PIN?', 'The decoy and anything you added to it are deleted.', 'Turn off', true))) return;
+        err.textContent = '';
+        try {
+          if (M.store.decoy) await M.store.del('kv', 'duress'); else await M.store.clearDuress();
+          toast('Duress PIN is off');
+        } catch { err.textContent = 'Could not turn this off.'; }
+        render();
+      } }, 'Turn off') : null);
+  }
+  render();
+  return [h('h3', {}, 'Duress PIN'), info, warn, h('p', { class: 'muted small' }, DURESS_LIMITS), row, err];
+}
+
 // ---------- backup export ----------
 
 function download(data, name) {
@@ -391,5 +474,5 @@ function nativeUnlock({ onUnlocked, onError }) {
 
 /** A <section class="group"> for Settings, or null. */
 export function settingsSection(M) {
-  return h('section', { class: 'group vault' }, passkeyBlock(M), trustBlock(M), backupBlock(M));
+  return h('section', { class: 'group vault' }, passkeyBlock(M), trustBlock(M), duressBlock(M), backupBlock(M));
 }
