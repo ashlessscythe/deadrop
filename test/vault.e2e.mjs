@@ -114,7 +114,7 @@ const vaultRecord = () => alice.page.evaluate(async () => {
   db.close();
   return { keys: Object.keys(v).sort(), passkeys: (v.passkeys || []).map((p) => ({ keys: Object.keys(p).sort(), salt: p.salt.length, wrapped: p.wrapped.length })) };
 });
-assert.deepEqual(await vaultRecord(), { keys: ['kdf', 'passkeys', 'salt', 'v', 'wrapped'], passkeys: [{ keys: ['createdAt', 'id', 'salt', 'wrapped'], salt: 32, wrapped: 24 + 32 + 16 }] });
+assert.deepEqual(await vaultRecord(), { keys: ['duress', 'kdf', 'passkeys', 'salt', 'v', 'wrapped'], passkeys: [{ keys: ['createdAt', 'id', 'salt', 'wrapped'], salt: 32, wrapped: 24 + 32 + 16 }] });
 step('passkey enrolled from Settings; vault record holds only id, salt and the wrapped key');
 
 await lockedScreen();

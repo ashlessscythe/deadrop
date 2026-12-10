@@ -132,6 +132,35 @@ Until a pair is connected, messages between them are not delivered; the group he
 
 ---
 
+## D. Duress PIN and decoy vault (1.6)
+
+### D1. What it is for
+- Someone makes the person unlock Deadrop (a border check, a partner, a mugger). The person types a 4 to 8 digit duress PIN where the passphrase goes, and Deadrop opens a decoy: a separate account with a few weeks of dull chats, one group and a few notes. The real chats stay locked.
+- It does not help when Face ID, a passkey or "Stay unlocked" opens the real vault without the passphrase, and it does not hide the decoy from forensic analysis of the device's storage (a second database exists). The Settings copy says both plainly, and warns when Face ID or Stay unlocked is on.
+
+### D2. Storage
+- The decoy is its own IndexedDB database (`deadrop-d`) with the same stores, encrypted under its own random master key. The real master key never wraps, or is wrapped by, anything in the decoy.
+- The vault record gets `duress: { salt, wrapped }`: the decoy master key sealed (XChaCha20-Poly1305, AD `deadrop/v1/duress`) under Argon2id(PIN, salt) with the vault's KDF parameters. Every vault always has this slot. With no PIN set it holds a sealing of a random key under a random key, so the clear-text record does not say whether a PIN exists. Vaults made before 1.6 get the dummy slot at their next passphrase unlock.
+- The real vault keeps `kv` `duress: { setAt }` so its Settings can say "On". The decoy keeps its own copy only if someone "sets a PIN" from inside the decoy, which changes nothing outside the decoy.
+
+### D3. Unlock
+- An entry matching `^[0-9]{4,8}$` runs both Argon2id derivations (vault salt and duress salt) together, whichever matches, so the time does not say which opened. Other entries only try the passphrase.
+- The passphrase opens the real vault as before. Otherwise the duress slot is tried; if it opens, the decoy database opens and the Store is marked `decoy`. A decoy unlock does not renew trust or touch passkeys.
+- In the decoy, Store methods that would change the real vault record (passkeys, trust, passphrase, duress) refuse or do nothing. "Erase everything" erases both databases, the same as on the real vault.
+
+### D4. The decoy's contents (`core/decoy.js`)
+- Generated on the device whenever the PIN is set, never shipped as a fixed set: a new identity and mailbox, the real profile name and settings (they must match), five people (Mom, a coworker, a friend, a sibling, a landlord), a "Fantasy league" group whose four other members are contacts "met in" it, and five notes (Groceries list pinned, Car, To do, Gift ideas, Books and shows). Names, which exchanges each chat gets, fill-in words, days and times are picked at random per device: about 150 messages over six weeks.
+- The exchanges themselves are short everyday templates in this public file, so someone who has read the code could recognise them. The decoy is a working account: the person can open it with the PIN and add their own chats and notes, which makes it theirs.
+- Each time the decoy opens, it adds the exchanges that would have happened since it was last opened (`topUpOps`, at most the last 60 days), so it never looks frozen on the day the PIN was set. A chat does not repeat an exchange until it has had all of them. Messages from the last few hours arrive unread. Deleted or left chats get nothing.
+- Its made-up people have sessions of their own (a ratchet under random keys nobody holds, peer relay `https://decoy.invalid`), so their chats look connected rather than "Reconnect needed". In the decoy only, the outbox treats that address as delivered and sends nothing on the network.
+- Nothing from the real vault other than the profile name and the two settings is copied. The "Unlock faster" card is marked as dealt with.
+
+### D5. Acceptance
+- `test/decoy.test.mjs`: the decoy ops pass the backup checks, hold no session fields, contain the expected people, group and notes, and keep every timestamp in the past.
+- `test/duress.e2e.mjs`: set a PIN; the PIN cannot be the passphrase; lock; the PIN opens the decoy (decoy chats present, real chat and its text absent); the decoy's own Settings show the PIN as off; lock; the passphrase opens the real vault with its chat; turning the PIN off makes the PIN a wrong passphrase.
+
+---
+
 ## A. Attachments and file transfer (built in v0.4)
 
 ### A1. Design

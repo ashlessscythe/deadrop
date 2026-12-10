@@ -176,6 +176,7 @@ function showSetup() {
 
 function showUnlock() {
   const p = passField('Passphrase', 'current-password', 'pass');
+  p.input.removeAttribute('minlength');   // a duress PIN is shorter than any passphrase (docs/SPEC.md, D3)
   const err = h('p', { class: 'error', role: 'alert' });
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Unlock');
   const form = h('form', { class: 'card', onsubmit: async (e) => {
