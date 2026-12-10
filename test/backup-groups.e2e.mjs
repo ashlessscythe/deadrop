@@ -58,6 +58,7 @@ await alice.waitForSelector('.msg .react');
 
 await alice.click('.chat .bar .icon-btn >> nth=0');
 await alice.click('[aria-label="Settings"]');
+await alice.click('[data-set=backup]');
 await alice.click('[data-vault=export]');
 await alice.fill('#bk1', 'backup passphrase long'); await alice.fill('#bk2', 'backup passphrase long');
 const [dl] = await Promise.all([alice.waitForEvent('download'), alice.click('dialog[data-kind=backup-export] button[type=submit]')]);

@@ -64,6 +64,7 @@ step('new device shows a link code');
 
 // An invite link is refused as a link code.
 await a.click('.bar .icon-btn[aria-label="Settings"]');
+await a.click('[data-set=devices]');
 await a.click('[data-link="existing"]');
 await a.fill('dialog[data-kind="link-existing"] input[type=url]', base + '/#i=AQ');
 await a.click('dialog[data-kind="link-existing"] button[type=submit]');
@@ -182,6 +183,7 @@ step('a contact paired on the new device reaches the first device too');
 await a.click('.bar .icon-btn[aria-label="Settings"]').catch(async () => {
   await a.click('.pane.chat > .bar .icon-btn[aria-label^="Back"]'); await a.click('.bar .icon-btn[aria-label="Settings"]');
 });
+await a.click('[data-set=devices]');
 await a.click('dialog.sheet .device:has-text("Test Mac") [data-remove]');
 await a.click('dialog.sheet[aria-label="Remove Test Mac?"] .btn.danger');
 await a.waitForSelector('dialog.sheet .device:has-text("Test Mac")', { state: 'detached', timeout: 15000 });

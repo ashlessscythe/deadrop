@@ -1398,41 +1398,100 @@ function showSettings() {
     h('div', { class: 'row' }, h('button', { class: 'btn' + (pro ? '' : ' primary'), type: 'button', onclick: () => openPro() }, pro ? (native ? 'Deadrop Pro' : 'Manage key') : 'Get Deadrop Pro')),
     h('p', { class: 'muted small' }, 'Deadrop Pro has no account. Without a key Deadrop never contacts the Pro server; with one, it checks the key about once a day, and that check carries only the key.' + (native ? ' An App Store purchase is checked on this device.' : '')));
 
-  const s = sheet('Settings', [
-    h('label', { class: 'field' }, h('span', {}, 'Your name'), name),
-    h('section', { class: 'group' }, h('h3', {}, 'Theme'), themes,
-      h('label', { class: 'toggle' }, h('span', {}, 'Animated background'), fx),
-      h('label', { class: 'toggle' }, h('span', {}, 'Morphing preview text'), morphSw)),
-    textGroup,
-    fontsEl,
-    proSection,
-    h('section', { class: 'group' },
-      h('h3', {}, 'Privacy'),
-      h('label', { class: 'toggle' }, h('span', {}, 'Send read receipts'), receipts),
-      native ? null : h('label', { class: 'toggle' }, h('span', {}, 'Notify me while Deadrop is open in the background'), notify),
-      native ? null : h('p', { class: 'muted small' }, 'Notifications only ever say “New message”.')),
-    pushUi.settingsSection(M),
-    h('section', { class: 'group' }, h('h3', {}, 'Passphrase'), pform),
-    vaultUi.settingsSection(M),
-    devicesUi.settingsSection(M, { startScan, isPro, openPro }),
-    h('section', { class: 'group' },
-      h('h3', {}, 'This device'),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', type: 'button', onclick: () => { s.close(); lockNow(); } }, 'Lock now'),
-        h('button', { class: 'btn danger', type: 'button', onclick: async () => {
-          if (!(await confirmDialog('Erase everything?', 'This deletes your keys, contacts and every chat on this device, and empties your mailbox on the relay. It cannot be undone.', 'Erase everything', true))) return;
-          await M.wipe();
-          location.reload();
-        } }, 'Erase everything'))),
-    h('section', { class: 'group' },
-      h('h3', {}, 'About'),
-      h('p', { class: 'muted small' }, versionText(), ` Relay: ${new URL(M.mailbox.relay).host}. Encryption: X25519 with ML-KEM-768 for pairing, Double Ratchet with XChaCha20-Poly1305 for messages, Argon2id for the passphrase. The protocol follows published designs but has not been independently audited.`),
-      appStoreLink(),
-      // Absolute links: in the apps they open in the browser rather than inside the app.
-      h('p', { class: 'small' },
-        h('a', { href: 'https://deadrop.tonysapps.info/privacy/', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'), ' · ',
-        h('a', { href: 'https://deadrop.tonysapps.info/support/', target: '_blank', rel: 'noopener noreferrer' }, 'Support'))),
-  ]);
+  const security = h('section', { class: 'group' },
+    h('h3', {}, 'Privacy'),
+    h('label', { class: 'toggle' }, h('span', {}, 'Send read receipts'), receipts));
+  const eraseGroup = h('section', { class: 'group' },
+    h('h3', {}, 'This device'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', onclick: () => { s.close(); lockNow(); } }, 'Lock now'),
+      h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+        if (!(await confirmDialog('Erase everything?', 'This deletes your keys, contacts and every chat on this device, and empties your mailbox on the relay. It cannot be undone.', 'Erase everything', true))) return;
+        await M.wipe();
+        location.reload();
+      } }, 'Erase everything')));
+
+  // Each category is its own page. [id, title, icon, one-line hint, content]
+  const pages = [
+    ['appearance', 'Appearance', 'palette', 'Theme, text size, font', [
+      h('section', { class: 'group' }, h('h3', {}, 'Theme'), themes,
+        h('label', { class: 'toggle' }, h('span', {}, 'Animated background'), fx),
+        h('label', { class: 'toggle' }, h('span', {}, 'Morphing preview text'), morphSw)),
+      textGroup,
+      fontsEl]],
+    proSection ? ['pro', 'Deadrop Pro', 'star', pro ? 'On' : 'Backgrounds, bubbles, more devices', [proSection]] : null,
+    ['notifications', 'Notifications', 'bell', 'Alerts for new messages', [
+      native ? null : h('section', { class: 'group' },
+        h('h3', {}, 'While open'),
+        h('label', { class: 'toggle' }, h('span', {}, 'Notify me while Deadrop is open in the background'), notify),
+        h('p', { class: 'muted small' }, 'Notifications only ever say “New message”.')),
+      pushUi.settingsSection(M)]],
+    ['security', 'Privacy & Security', 'shield', native ? 'Face ID, duress PIN, passphrase' : 'Passkey, duress PIN, passphrase', [
+      security,
+      vaultUi.securitySection(M),
+      h('section', { class: 'group' }, h('h3', {}, 'Passphrase'), pform),
+      eraseGroup]],
+    ['backup', 'Backup', 'archive', 'Encrypted backups', [vaultUi.backupSection(M)]],
+    ['devices', 'Linked devices', 'devices', 'Your other devices, safety number', [devicesUi.settingsSection(M, { startScan, isPro, openPro })]],
+    ['about', 'About', 'info', 'Version, privacy, support', [
+      h('section', { class: 'group' },
+        h('h3', {}, 'About'),
+        h('p', { class: 'muted small' }, versionText(), ` Relay: ${new URL(M.mailbox.relay).host}. Encryption: X25519 with ML-KEM-768 for pairing, Double Ratchet with XChaCha20-Poly1305 for messages, Argon2id for the passphrase. The protocol follows published designs but has not been independently audited.`),
+        appStoreLink(),
+        // Absolute links: in the apps they open in the browser rather than inside the app.
+        h('p', { class: 'small' },
+          h('a', { href: 'https://deadrop.tonysapps.info/privacy/', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'), ' · ',
+          h('a', { href: 'https://deadrop.tonysapps.info/support/', target: '_blank', rel: 'noopener noreferrer' }, 'Support')))]],
+  ].filter(Boolean);
+
+  const nav = h('nav', { class: 'set-nav', 'aria-label': 'Settings categories' },
+    h('label', { class: 'field set-name' }, h('span', {}, 'Your name'), name),
+    h('ul', { class: 'set-list' }, pages.map(([id, title, ic, hint]) => h('li', {},
+      h('button', { class: 'set-row', type: 'button', 'data-set': id, onclick: () => go(id, true) },
+        h('span', { class: 'set-ic', 'aria-hidden': 'true' }, icon(ic, 20)),
+        h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, title), h('span', { class: 'set-hint' }, hint)),
+        icon('chevron', 16))))),
+    h('div', { class: 'set-lock' }, h('button', { class: 'btn', type: 'button', 'data-set': 'lock', onclick: () => { s.close(); lockNow(); } }, icon('lock', 18), ' Lock now')),
+    versionFoot());
+  const pageEls = Object.fromEntries(pages.map(([id, title, , , body]) =>
+    [id, h('div', { class: 'set-page', 'data-page': id, role: 'region', 'aria-label': title, hidden: true }, h('h2', { class: 'set-page-title' }, title), body)]));
+  const box = h('div', { class: 'settings' }, nav, h('div', { class: 'set-pages' }, Object.values(pageEls)));
+
+  const s = sheet('Settings', box, { wide: true });
+  s.el.dataset.kind = 'settings';
+  const head = s.el.querySelector('.sheet-head');
+  const title = head.querySelector('h2');
+  const back = iconBtn('back', 'Back to Settings', () => go(null), 'set-back');
+  head.append(back);   // after Close in the DOM (tests and screen readers find Close first); shown first by CSS
+  const split = matchMedia('(min-width: 761px)');
+  let shown = null;
+  // On a phone the list and a page take turns; on iPad, Mac and wide windows they sit side by side.
+  function go(id, user) {
+    if (!id && split.matches) id = shown || pages[0][0];
+    shown = id;
+    s.el.dataset.page = id || '';
+    for (const [k, el] of Object.entries(pageEls)) el.hidden = k !== id;
+    for (const b of nav.querySelectorAll('.set-row')) b.setAttribute('aria-current', String(b.dataset.set === id));
+    title.textContent = id && !split.matches ? pages.find((p) => p[0] === id)[1] : 'Settings';
+    s.el.querySelector('.sheet-body').scrollTop = 0;
+    box.lastChild.scrollTop = 0;
+    if (user) haptic('select');
+  }
+  const resplit = () => go(shown);
+  split.addEventListener('change', resplit);
+  s.el.addEventListener('close', () => split.removeEventListener('change', resplit));
+  go(null);
+  // Swipe right from the left edge goes back to the list, like iOS.
+  let sx = null;
+  s.el.addEventListener('touchstart', (e) => {
+    sx = !split.matches && shown && e.touches.length === 1 && e.touches[0].clientX <= 36 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  s.el.addEventListener('touchend', (e) => {
+    if (!sx) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx.x, dy = Math.abs(t.clientY - sx.y);
+    sx = null;
+    if (dx > 70 && dy < dx * 0.6) go(null);
+  }, { passive: true });
 }
 
 /** Tiny "Deadrop 1.5.3 (136)" line under the chat list. Fills in once the version is known. */

@@ -38,6 +38,7 @@ const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
 
 // Free: the 8 themes work, Pro themes are shown locked, and nothing calls the Pro server.
 await page.click('[aria-label="Settings"]');
+await page.click('[data-set=appearance]');
 await page.waitForSelector('.theme-card.locked');
 assert.equal(await page.locator('.theme-card').count(), 14);
 assert.equal(await page.locator('.theme-card.locked').count(), 6);
@@ -68,10 +69,13 @@ assert.ok(proCalls.some((u) => u.endsWith('/activate')));
 step('key activates');
 
 await page.click('[aria-label="Settings"]');
+await page.click('[data-set=appearance]');
 await page.waitForSelector('.theme-card');
 assert.equal(await page.locator('.theme-card.locked').count(), 0);
 await page.click('.theme-card[data-theme="glacier"]');
 assert.equal(await theme(), 'glacier');
+await page.click('.set-back');
+await page.click('[data-set=pro]');
 await page.selectOption('select[aria-label="Animated background"]', 'stars');
 await page.selectOption('select[aria-label="Bubble style"]', 'terminal');
 const root = await page.evaluate(() => ({ ...document.documentElement.dataset }));

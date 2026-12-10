@@ -57,6 +57,7 @@ await b.click('[data-link="new"]');
 const linkText = await b.getAttribute('dialog.sheet [data-link-text]', 'data-link-text', { timeout: 15000 });
 await unlock(a, A);
 await a.click('.bar .icon-btn[aria-label="Settings"]');
+await a.click('[data-set=devices]');
 await a.click('[data-link="existing"]');
 await a.fill('dialog[data-kind="link-existing"] input[type=url]', linkText);
 await a.click('dialog[data-kind="link-existing"] button[type=submit]');

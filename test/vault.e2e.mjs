@@ -31,7 +31,7 @@ async function user(name, pass) {
 const send = async (u, text) => { await u.page.fill('.composer textarea', text); await u.page.click('.icon-btn.send'); };
 const bubble = (u, text) => u.page.locator('.msg', { hasText: text }).first();
 const step = (s) => console.log('ok  ' + s);
-const settings = async (u) => { await u.page.click('[aria-label="Settings"]'); await u.page.waitForSelector('dialog.sheet .vault'); };
+const settings = async (u, cat = 'security') => { await u.page.click('[aria-label="Settings"]'); await u.page.click(`[data-set=${cat}]`); await u.page.waitForSelector('dialog.sheet .set-page:not([hidden]) .vault'); };
 const closeSheet = (u) => u.page.click('dialog.sheet >> nth=-1 >> .sheet-head .icon-btn');
 const toList = async (u) => { if (await u.page.locator('.shell.chat-open').count()) await u.page.click('.chat .bar .icon-btn >> nth=0'); };
 
@@ -217,7 +217,7 @@ step('a passkey without PRF is refused and nothing is stored');
 
 const backupPass = 'five random words for backup';
 await toList(bob);
-await settings(bob);
+await settings(bob, 'backup');
 await bob.page.click('[data-vault=export]');
 await bob.page.fill('#bk1', 'too short');
 await bob.page.fill('#bk2', 'too short');
@@ -360,7 +360,7 @@ step('stay unlocked: reload opens straight into the chats with a non-extractable
 // "Lock now" asks again, even on a trusted device, until you unlock by hand
 await toList(alice);
 await settings(alice);
-await alice.page.click('dialog.sheet >> text="Lock now"');
+await alice.page.click('dialog.sheet >> text="Lock now" >> visible=true');
 await alice.page.waitForSelector('#pass');
 assert.equal(await asking(alice), true, 'after Lock now the next start asks');
 assert.equal((await trustRecord(alice)).locked, true);
