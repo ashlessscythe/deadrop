@@ -22,8 +22,8 @@ import { usable, groupAvatar, groupStatus, closedReason, showNewGroup, showGroup
 import { native, relayOrigin } from './core/platform.js';
 import { messageIndex, addMessage, searchMessages, searchNotes, searchChats } from './core/search.js';
 import { searchBar, searchButton, searchRows } from './ui/search.js';
+import { versionLabel } from './core/version.js';
 
-const VERSION = '0.9.0';
 onProChange(() => refreshLook());
 
 const root = document.getElementById('app');
@@ -222,7 +222,7 @@ function showMain() {
     searchButton(openSearch),
     iconBtn('plus', 'New chat, group, note or list', showNew),
     iconBtn('gear', 'Settings', showSettings));
-  const shell = h('div', { class: 'shell' }, h('aside', { class: 'pane list' }, listBar, list), chat);
+  const shell = h('div', { class: 'shell' }, h('aside', { class: 'pane list' }, listBar, list, versionFoot()), chat);
   ui.search = null;
   ui.els = { shell, list, dot, chat, listBar, barKids: [...listBar.childNodes] };
   root.replaceChildren(shell);
@@ -1424,13 +1424,27 @@ function showSettings() {
         } }, 'Erase everything'))),
     h('section', { class: 'group' },
       h('h3', {}, 'About'),
-      h('p', { class: 'muted small' }, `Deadrop ${VERSION}. Relay: ${new URL(M.mailbox.relay).host}. Encryption: X25519 with ML-KEM-768 for pairing, Double Ratchet with XChaCha20-Poly1305 for messages, Argon2id for the passphrase. The protocol follows published designs but has not been independently audited.`),
+      h('p', { class: 'muted small' }, versionText(), ` Relay: ${new URL(M.mailbox.relay).host}. Encryption: X25519 with ML-KEM-768 for pairing, Double Ratchet with XChaCha20-Poly1305 for messages, Argon2id for the passphrase. The protocol follows published designs but has not been independently audited.`),
       appStoreLink(),
       // Absolute links: in the apps they open in the browser rather than inside the app.
       h('p', { class: 'small' },
         h('a', { href: 'https://deadrop.tonysapps.info/privacy/', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'), ' · ',
         h('a', { href: 'https://deadrop.tonysapps.info/support/', target: '_blank', rel: 'noopener noreferrer' }, 'Support'))),
   ]);
+}
+
+/** Tiny "Deadrop 1.5.3 (136)" line under the chat list. Fills in once the version is known. */
+function versionFoot() {
+  const el = h('footer', { class: 'list-foot muted' });
+  versionLabel().then((v) => { el.textContent = v ? `Deadrop ${v}` : ''; });
+  return el;
+}
+
+/** "Deadrop 1.5.3 (136)." for the About section. */
+function versionText() {
+  const el = h('span', {}, 'Deadrop.');
+  versionLabel().then((v) => { if (v) el.textContent = `Deadrop ${v}.`; });
+  return el;
 }
 
 /** On the website: a link to the iPhone app, shown only once the App Store lists it (the relay asks Apple). */
