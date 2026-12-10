@@ -302,7 +302,8 @@ function duressBlock(M) {
     const w = on ? await quickWayIn() : '';
     warn.textContent = w; warn.hidden = !w;
     info.textContent = on ? 'On. Typing the duress PIN where your passphrase goes opens the decoy.' : DURESS_ABOUT;
-    row.replaceChildren(
+    // replaceChildren() turns null into the text "null", so the Turn off button is only passed when it exists.
+    row.replaceChildren(...[
       h('button', { class: 'btn', type: 'button', 'data-duress': on ? 'change' : 'set', onclick: () => showDuress(M, render) }, on ? 'Change duress PIN' : 'Set a duress PIN'),
       on ? h('button', { class: 'btn danger', type: 'button', 'data-duress': 'off', onclick: async () => {
         if (!(await confirmDialog('Turn off the duress PIN?', 'The decoy and anything you added to it are deleted.', 'Turn off', true))) return;
@@ -312,7 +313,7 @@ function duressBlock(M) {
           toast('Duress PIN is off');
         } catch { err.textContent = 'Could not turn this off.'; }
         render();
-      } }, 'Turn off') : null);
+      } }, 'Turn off') : null].filter(Boolean));
   }
   render();
   return [h('h3', {}, 'Duress PIN'), info, warn, h('p', { class: 'muted small' }, DURESS_LIMITS), row, err];
