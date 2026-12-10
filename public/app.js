@@ -202,7 +202,7 @@ function showUnlock() {
     h('button', { class: 'btn link', type: 'button', onclick: async () => {
       if (!(await confirmDialog('Erase everything?', 'This deletes your keys, contacts and every chat on this device. It cannot be undone, and without the passphrase nothing can be recovered.', 'Erase everything', true))) return;
       const { Store } = await import('./core/store.js');
-      await Store.wipe();
+      try { await Store.wipe(); } catch (ex) { toast(ex.message || 'Could not erase everything.', 8000); return; }
       location.reload();
     } }, 'Forgot it? Erase and start over'));
   screen(form);
@@ -1407,7 +1407,8 @@ function showSettings() {
       h('button', { class: 'btn', type: 'button', onclick: () => { s.close(); lockNow(); } }, 'Lock now'),
       h('button', { class: 'btn danger', type: 'button', onclick: async () => {
         if (!(await confirmDialog('Erase everything?', 'This deletes your keys, contacts and every chat on this device, and empties your mailbox on the relay. It cannot be undone.', 'Erase everything', true))) return;
-        await M.wipe();
+        // A tab still holding the storage open blocks the erase until it lets go: say so, then start over.
+        try { await M.wipe(); } catch (ex) { toast(ex.message || 'Could not erase everything.', 8000); await new Promise((r) => setTimeout(r, 8000)); }
         location.reload();
       } }, 'Erase everything')));
 

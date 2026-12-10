@@ -1,7 +1,7 @@
 // Unlock and backup extras: Face ID / passkey unlock, trusting a device, the duress PIN, encrypted backup export and restore.
 // The contract for the three exported functions is in docs/SPEC.md (section V).
 
-import { Store, PIN_RE } from '../core/store.js';
+import { Store, PIN_RE, StorageBusy } from '../core/store.js';
 import { decoyOps } from '../core/decoy.js';
 import { deriveKek, KDF_DEFAULT } from '../core/crypto.js';
 import { exportBackup, decryptBackup, restoreOps, backupFileName, BackupError, MIN_BACKUP_PASSPHRASE, MAX_BACKUP_FILE } from '../core/backup.js';
@@ -273,7 +273,8 @@ function showDuress(M, done) {
         await deriveKek(pin, new Uint8Array(16), KDF_DEFAULT);   // the same wait as the real thing
         await M.store.put('kv', 'duress', { setAt: Date.now() });
       } else {
-        await M.store.setDuress(pin, decoyOps({ name: M.profile?.name || '', settings: M.settings || {}, relay: M.mailbox.relay }));
+        const { leftover } = await M.store.setDuress(pin, decoyOps({ name: M.profile?.name || '', settings: M.settings || {}, relay: M.mailbox.relay }));
+        if (leftover) { toast('Duress PIN is on. Close Deadrop in your other tabs to finish deleting the old decoy.', 6000); s.close(); return done(); }
       }
       toast('Duress PIN is on');
       s.close();
@@ -312,7 +313,7 @@ function duressBlock(M) {
         try {
           if (M.store.decoy) await M.store.del('kv', 'duress'); else await M.store.clearDuress();
           toast('Duress PIN is off');
-        } catch { err.textContent = 'Could not turn this off.'; }
+        } catch (ex) { err.textContent = ex instanceof StorageBusy ? ex.message : 'Could not turn this off.'; }
         render();
       } }, 'Turn off') : null].filter(Boolean));
   }

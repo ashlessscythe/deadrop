@@ -93,6 +93,7 @@ export class Messenger extends EventTarget {
   async #start(store) {
     this.#store = store;
     if (store.decoy) await store.tx(await topUpOps((s, k) => store.get(s, k))).catch(() => {});   // the decoy keeps up with time (docs/SPEC.md, D4)
+    else store.tidyDecoys().catch(() => {});   // a decoy database a blocked delete left behind (D2)
     [this.identity, this.profile, this.mailbox, this.settings] = await Promise.all(['identity', 'profile', 'mailbox', 'settings'].map((k) => store.get('kv', k)));
     this.#expiries = (await store.get('kv', 'expiries')) || [];
     this.#intros = (await store.get('kv', 'intros')) || {};

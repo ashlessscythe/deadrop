@@ -14,7 +14,7 @@
 // enrolled passkey is { id, salt, wrapped, createdAt } in `passkeys` on the clear-text vault record.
 //
 // The duress PIN (docs/SPEC.md, section D) opens a second, separate vault: its own database
-// (DECOY_DB) under its own random master key. That key is wrapped by an Argon2id key from the PIN
+// (one of DECOY_DBS) under its own random master key. That key is wrapped by an Argon2id key from the PIN
 // in `duress` { salt, wrapped } on the vault record. Every vault carries a `duress` slot, and with no
 // PIN set it holds a wrapping of a random key nobody has, so the record alone does not say whether a
 // PIN exists. Nothing in the decoy can reach the real master key or the real database.
@@ -24,7 +24,13 @@ import { hkdf, sha256 } from '../vendor/noble.js';
 import { utf8, pack, unpack, randomBytes, concat, lp, equal } from './bytes.js';
 
 const DB_NAME = 'deadrop';
-const DECOY_DB = 'deadrop-d';
+// The decoy lives in one of two databases, so a new decoy is built beside the old one and the switch is one
+// write of the vault record (docs/SPEC.md, D2). The real vault's kv 'duress' says which one is live.
+const DECOY_DBS = ['deadrop-d', 'deadrop-d2'];
+const BUSY = 'Close Deadrop in your other tabs and windows, then try again.';
+
+/** Another tab or window holds the database open, so it cannot be deleted yet. The delete still happens once it lets go. */
+export class StorageBusy extends Error {}
 const DURESS_AD = utf8('deadrop/v1/duress');
 /** A duress PIN is 4 to 8 digits. Only an entry of that shape is also tried against the duress slot. */
 export const PIN_RE = /^[0-9]{4,8}$/;
@@ -47,8 +53,23 @@ function openDb(name = DB_NAME) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 2);   // 2 added the `files` store
     req.onupgradeneeded = () => { for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // Let go when another tab deletes or upgrades this database, rather than blocking it.
+      req.result.onversionchange = () => req.result.close();
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('Storage is busy in another tab.'));
+  });
+}
+
+/** Open a database only if it already exists (never create an empty one). Resolves to null when it does not. */
+function openExisting(name) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(name, 2);
+    req.onupgradeneeded = (e) => { if (e.oldVersion === 0) req.transaction.abort(); else for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
+    req.onsuccess = () => { req.result.onversionchange = () => req.result.close(); resolve(req.result); };
+    req.onerror = () => (req.error?.name === 'AbortError' ? resolve(null) : reject(req.error));
     req.onblocked = () => reject(new Error('Storage is busy in another tab.'));
   });
 }
@@ -59,7 +80,7 @@ const deleteDb = (name) => new Promise((resolve, reject) => {
   const req = indexedDB.deleteDatabase(name);
   req.onsuccess = () => resolve();
   req.onerror = () => reject(req.error);
-  req.onblocked = () => resolve();
+  req.onblocked = () => reject(new StorageBusy(BUSY));
 });
 const txDone = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error || new Error('storage write failed')); });
 
@@ -188,14 +209,44 @@ export class Store {
     db.close();
     if (!dmk) throw new WrongPassphrase();
     // The decoy: nothing about trust or passkeys changes, so the real vault stays exactly as it was.
-    return new Store(await openDb(DECOY_DB), dmk, true);
+    // It is whichever decoy database this key opens.
+    for (const name of DECOY_DBS) {
+      const ddb = await openExisting(name);
+      if (!ddb) continue;
+      const store = new Store(ddb, dmk, true);
+      try { if (await store.get('kv', 'identity')) return store; } catch { /* another key's records */ }
+      ddb.close();
+    }
+    throw new WrongPassphrase();
   }
 
   // ---------- duress PIN ----------
 
+  /** The vault record's duress slot and the real vault's kv 'duress' entry, changed in one transaction. */
+  async #writeDuress(slot, entry) {
+    const tx = this.#db.transaction(['meta', 'kv'], 'readwrite');
+    const meta = tx.objectStore('meta'), kv = tx.objectStore('kv');
+    const req = meta.get('vault');
+    req.onsuccess = () => {
+      try {
+        meta.put({ ...req.result, duress: slot }, 'vault');
+        if (entry) kv.put(this.#enc('kv', 'duress', entry), 'duress'); else kv.delete('duress');
+      } catch { tx.abort(); }
+    };
+    await txDone(tx);
+  }
+
+  /** The decoy database the real vault points at, or null when no PIN is set. */
+  async #liveDecoy() {
+    const d = await this.get('kv', 'duress');
+    return d ? (DECOY_DBS.includes(d.db) ? d.db : DECOY_DBS[0]) : null;   // PINs set in 1.6.1 or before used the first
+  }
+
   /**
-   * Set (or replace) the duress PIN and make the decoy vault from `ops` ({ store, key, value }), replacing
-   * any earlier decoy. The PIN may not be the passphrase. Only the real vault can do this.
+   * Set (or replace) the duress PIN and make the decoy vault from `ops` ({ store, key, value }). The new decoy is
+   * written to the database the current one is not using; only then does one transaction point the PIN at it, so
+   * a failure before that leaves the old PIN and decoy as they were. The PIN may not be the passphrase. Resolves
+   * to { leftover: true } when the old decoy could not be deleted yet (another tab has it open).
    */
   async setDuress(pin, ops) {
     if (this.#decoy) throw new Error('Could not change this setting.');
@@ -204,9 +255,11 @@ export class Store {
     let same = false;
     try { open(await deriveKek(pin, vault.salt, vault.kdf), vault.wrapped, VAULT_AD); same = true; } catch { /* good: it is not the passphrase */ }
     if (same) throw new Error('Choose a PIN that is not your passphrase.');
+    const live = await this.#liveDecoy();
+    const target = DECOY_DBS.find((n) => n !== live);
+    await deleteDb(target);   // anything left there from before; if another tab blocks this, nothing has changed yet
     const dmk = randomBytes(32);
-    await deleteDb(DECOY_DB);
-    const ddb = await openDb(DECOY_DB);
+    const ddb = await openDb(target);
     try {
       const decoy = new Store(ddb, dmk, true);
       const tx = ddb.transaction(STORES, 'readwrite');
@@ -215,16 +268,28 @@ export class Store {
     } finally { ddb.close(); }
     const salt = randomBytes(16);
     const dkek = await deriveKek(pin, salt, vault.kdf);
-    await Store.#editVault(this.#db, (v) => ({ ...v, duress: { salt, wrapped: seal(dkek, dmk, DURESS_AD) } }));
-    await this.put('kv', 'duress', { setAt: Date.now() });
+    await this.#writeDuress({ salt, wrapped: seal(dkek, dmk, DURESS_AD) }, { setAt: Date.now(), db: target });
+    try { if (live) await deleteDb(live); } catch { return { leftover: true }; }
+    return { leftover: false };
   }
 
-  /** Turn the duress PIN off: the slot goes back to one no PIN opens, and the decoy is deleted. */
+  /**
+   * Turn the duress PIN off: first the slot goes back to one no PIN opens (in the same transaction as the kv
+   * entry), then both decoy databases are deleted. Throws StorageBusy when another tab keeps one open: the PIN
+   * is off by then, and the delete finishes once that tab lets go (or at the next unlock, see tidyDecoys).
+   */
   async clearDuress() {
     if (this.#decoy) throw new Error('Could not change this setting.');
-    await Store.#editVault(this.#db, (v) => ({ ...v, duress: dummyDuress() }));
-    await this.del('kv', 'duress');
-    await deleteDb(DECOY_DB);
+    await this.#writeDuress(dummyDuress(), null);
+    const results = await Promise.allSettled(DECOY_DBS.map(deleteDb));
+    if (results.some((r) => r.status === 'rejected')) throw new StorageBusy('The duress PIN is off. Close Deadrop in your other tabs and windows to finish deleting the decoy.');
+  }
+
+  /** After a real unlock: delete a decoy database nothing points at any more (left by a blocked delete). */
+  async tidyDecoys() {
+    if (this.#decoy) return;
+    const live = await this.#liveDecoy();
+    await Promise.allSettled(DECOY_DBS.filter((n) => n !== live).map(deleteDb));
   }
 
   // ---------- trusted device ----------
@@ -297,9 +362,10 @@ export class Store {
 
   /** Erase everything on this device: the vault and the decoy, whichever one is open. */
   static async wipe() {
-    await deleteDb(DECOY_DB).catch(() => {});
-    await deleteDb('deadrop-backup-folder').catch(() => {});   // automatic-backup folder handles (ui/autobackup.js)
-    await deleteDb(DB_NAME);
+    // Every database is asked to go, even if one is held open by another tab; then any that could not be is reported.
+    const results = await Promise.allSettled([...DECOY_DBS, 'deadrop-backup-folder', DB_NAME].map(deleteDb));   // folder handles: ui/autobackup.js
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason instanceof StorageBusy ? new StorageBusy('Close Deadrop in your other tabs and windows to finish erasing, then open it again.') : failed.reason;
   }
 
   /** Settings that live on the real vault record (passkeys, trust) cannot be changed from the decoy. */

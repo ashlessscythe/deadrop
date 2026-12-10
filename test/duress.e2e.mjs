@@ -205,6 +205,73 @@ const migrated = await alice.page.evaluate(async () => {
 assert.equal(migrated, 72);
 step('an old vault gets its duress slot on a trusted-device unlock too');
 
+// ---- another tab holding a decoy database open (docs/SPEC.md, D2) ----
+// A raw connection with no versionchange handler stands in for an old version of Deadrop in another tab.
+const bob = await user('Bob', 'bob has a long passphrase');
+const hold = (name) => bob.page.evaluate((n) => new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => { (window.__held ||= []).push(q.result); r(); }; }), name);
+const release = () => bob.page.evaluate(() => { for (const d of window.__held || []) d.close(); window.__held = []; });
+const dbNames = () => bob.page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).sort());
+const decoyFirst = async () => (await names(bob)).join('|');
+
+await setPin(bob, '135792');
+await lock(bob);
+assert.equal(await unlock(bob, '135792'), 1);
+await bob.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+const firstDecoy = await decoyFirst();
+await lock(bob);
+assert.equal(await unlock(bob, bob.pass), 1);
+
+await hold('deadrop-d2');   // where the next decoy would be built
+await settings(bob);
+await bob.page.click('[data-duress=change]');
+await bob.page.fill('#du1', '246813');
+await bob.page.fill('#du2', '246813');
+await bob.page.click('dialog[data-kind=duress] button[type=submit]');
+await bob.page.waitForSelector('dialog[data-kind=duress] .error:has-text("other tabs")');
+await closeSheets(bob);
+await release();
+await lock(bob);
+assert.equal(await unlock(bob, '246813'), 0, 'the new PIN works after a blocked change');
+assert.equal(await unlock(bob, '135792'), 1);
+await bob.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+assert.equal(await decoyFirst(), firstDecoy, 'the old decoy changed');
+await lock(bob);
+assert.equal(await unlock(bob, bob.pass), 1);
+step('a blocked PIN change fails visibly and leaves the old PIN and decoy as they were');
+
+await setPin(bob, '246813');
+await lock(bob);
+assert.equal(await unlock(bob, '135792'), 0);
+assert.equal(await unlock(bob, '246813'), 1);
+await bob.page.waitForSelector('.contacts .contact-name:has-text("Mom")');
+assert.notEqual(await decoyFirst(), firstDecoy);
+await lock(bob);
+assert.equal(await unlock(bob, bob.pass), 1);
+assert.deepEqual(await dbNames(), ['deadrop', 'deadrop-d2']);
+step('changing the PIN builds the new decoy beside the old one, then deletes the old one');
+
+await hold('deadrop-d2');
+await settings(bob);
+await bob.page.click('[data-duress=off]');
+await bob.page.click('dialog.sheet >> nth=-1 >> button.danger');
+await bob.page.waitForSelector('.vault .error:has-text("finish deleting the decoy")');
+await bob.page.waitForSelector('[data-duress=set]');
+await closeSheets(bob);
+await release();
+await lock(bob);
+assert.equal(await unlock(bob, '246813'), 0, 'the PIN still works after it was turned off');
+assert.equal(await unlock(bob, bob.pass), 1);
+await bob.page.waitForFunction(async () => (await indexedDB.databases()).every((d) => !d.name.startsWith('deadrop-d')), null, { timeout: 10000 });
+step('a blocked turn-off says so; the PIN is off at once and the decoy is gone once the tab lets go');
+
+await hold('deadrop');
+await settings(bob);
+await bob.page.click('dialog.sheet >> text="Erase everything" >> visible=true');
+await bob.page.click('dialog.sheet >> nth=-1 >> button.danger');
+await bob.page.waitForSelector('text=finish erasing');
+await release();
+step('a blocked erase says so instead of reporting success');
+
 await browser.close();
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('duress e2e passed');
