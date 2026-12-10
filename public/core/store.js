@@ -208,6 +208,7 @@ export class Store {
   }
 
   static wipe() {
+    try { indexedDB.deleteDatabase('deadrop-backup-folder'); } catch { /* none */ }   // the automatic-backup folder handle (ui/autobackup.js)
     return new Promise((resolve, reject) => {
       const req = indexedDB.deleteDatabase(DB_NAME);
       req.onsuccess = () => resolve();

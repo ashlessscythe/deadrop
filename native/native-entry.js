@@ -19,7 +19,8 @@ const Share = registerPlugin('Share');
 const NativePurchases = registerPlugin('NativePurchases');
 const Keyboard = registerPlugin('Keyboard');
 const ShareInbox = registerPlugin('ShareInbox');
-const Haptics = registerPlugin('Haptics');   // the app's own plugin: ios/App/App/ShareInbox.swift
+const Haptics = registerPlugin('Haptics');
+const BackupFolder = registerPlugin('BackupFolder');   // the app's own plugin: ios/App/App/BackupFolder.swift
 
 // No Previous / Next / Done bar above the iPhone keyboard: Deadrop's forms have their own buttons.
 if (Capacitor.getPlatform() === 'ios') Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => {});
@@ -53,6 +54,17 @@ const PRO_PRODUCT = 'info.tonysapps.deadrop.pro';   // App Store Connect: in-app
 
 const CHUNK = 768 * 1024;   // bytes per bridge call; keeps each base64 string small
 const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+
+/** Write bytes to a file in the app's cache, a chunk per bridge call. */
+async function writeCache(path, bytes) {
+  let first = true;
+  for (let i = 0; i < Math.max(bytes.length, 1); i += CHUNK) {
+    const data = b64(bytes.subarray(i, i + CHUNK));
+    if (first) await Filesystem.writeFile({ path, data, directory: 'CACHE', recursive: true });
+    else await Filesystem.appendFile({ path, data, directory: 'CACHE' });
+    first = false;
+  }
+}
 
 const platform = Capacitor.getPlatform();   // 'ios' | 'android'
 // The Mac app is the iOS app built for Mac Catalyst: Capacitor still says 'ios', but its web view reports a
@@ -129,13 +141,7 @@ globalThis.DeadropNative = Object.freeze({
    */
   async saveFile(bytes, name) {
     const path = 'share/' + name;
-    let first = true;
-    for (let i = 0; i < Math.max(bytes.length, 1); i += CHUNK) {
-      const data = b64(bytes.subarray(i, i + CHUNK));
-      if (first) await Filesystem.writeFile({ path, data, directory: 'CACHE', recursive: true });
-      else await Filesystem.appendFile({ path, data, directory: 'CACHE' });
-      first = false;
-    }
+    await writeCache(path, bytes);
     try {
       const { uri } = await Filesystem.getUri({ path, directory: 'CACHE' });
       await Share.share({ title: name, files: [uri] });
@@ -147,6 +153,40 @@ globalThis.DeadropNative = Object.freeze({
       try { await Filesystem.deleteFile({ path, directory: 'CACHE' }); } catch { /* already gone */ }
     }
   },
+
+  /**
+   * Automatic backups into a folder the person picks once (iCloud Drive, On My iPhone, or another provider's
+   * folder in Files). The app keeps a bookmark to that folder, not a copy of anything. iPhone, iPad and Mac.
+   */
+  backups: platform !== 'ios' ? null : Object.freeze({
+    /** Show the folder picker. Resolves { name, ref, icloud } (ref: the folder bookmark), or null when cancelled. */
+    async pick() {
+      try {
+        const r = await BackupFolder.pick();
+        return { name: String(r.name || 'Folder'), ref: String(r.bookmark), icloud: !!r.icloud };
+      } catch (e) {
+        if (/cancel/i.test(String(e?.message || e))) return null;
+        throw new Error('Deadrop cannot use that folder. Choose another one.');
+      }
+    },
+    /**
+     * Write `bytes` as `name` into the folder, then delete all but the newest `keep` automatic backups there.
+     * Resolves a fresh folder bookmark when the old one went stale (keep it), else null. Throws a readable message.
+     */
+    async write(ref, bytes, name, keep) {
+      const path = 'autobackup/' + name;
+      await writeCache(path, bytes);
+      try {
+        const { uri } = await Filesystem.getUri({ path, directory: 'CACHE' });
+        const r = await BackupFolder.write({ bookmark: ref, source: uri, name, keep });
+        return r?.bookmark || null;
+      } catch (e) {
+        throw new Error(String(e?.message || '') || 'Could not write the backup to its folder.');
+      } finally {
+        try { await Filesystem.deleteFile({ path, directory: 'CACHE' }); } catch { /* already gone */ }
+      }
+    },
+  }),
 
   /** Calls fn(url) for an https link that opened the app (an invite link), including the one it was launched with. */
   onOpenUrl(fn) {
