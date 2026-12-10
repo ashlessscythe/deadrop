@@ -5,6 +5,7 @@
 
 import * as C from './crypto.js';
 import { Store } from './store.js';
+import { topUpOps, DECOY_RELAY } from './decoy.js';
 import { MailboxConnection, postMessage, fetchBundle, blobPut, blobGet } from './transport.js';
 import * as F from './files.js';
 import { b64u, unb64u, concat, pack, unpack, randomBytes, equal } from './bytes.js';
@@ -91,6 +92,7 @@ export class Messenger extends EventTarget {
 
   async #start(store) {
     this.#store = store;
+    if (store.decoy) await store.tx(await topUpOps((s, k) => store.get(s, k))).catch(() => {});   // the decoy keeps up with time (docs/SPEC.md, D4)
     [this.identity, this.profile, this.mailbox, this.settings] = await Promise.all(['identity', 'profile', 'mailbox', 'settings'].map((k) => store.get('kv', k)));
     this.#expiries = (await store.get('kv', 'expiries')) || [];
     this.#intros = (await store.get('kv', 'intros')) || {};
@@ -1106,7 +1108,8 @@ export class Messenger extends EventTarget {
     let retry = false;
     try {
       for (const [key, e] of await this.#store.entries('outbox')) {
-        const status = await postMessage(e.relay, e.sid, e.tok, e.wire, !!e.quiet);
+        // The decoy's made-up people have no mailbox: what is sent to them is taken as handed over, and goes nowhere.
+        const status = e.relay === DECOY_RELAY && this.#store.decoy ? 202 : await postMessage(e.relay, e.sid, e.tok, e.wire, !!e.quiet);
         if (status === 0 || status === 429 || status >= 500) { retry = true; break; }   // offline, busy or full: keep order, try later
         await this.#store.del('outbox', key);
         if (e.msgId) await this.#locked(() => (e.conv ? this.#settle(e.conv, e.msgId, status === 202) : this.#setStatus(e.cid, e.msgId, status === 202 ? 'sent' : 'failed')));

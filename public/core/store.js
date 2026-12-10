@@ -12,12 +12,22 @@
 // A passkey is a second wrapping of the same master key: the WebAuthn PRF output for a stored
 // random salt goes through HKDF-SHA-256 (info deadrop/v1/passkey) to make the wrapping key. Each
 // enrolled passkey is { id, salt, wrapped, createdAt } in `passkeys` on the clear-text vault record.
+//
+// The duress PIN (docs/SPEC.md, section D) opens a second, separate vault: its own database
+// (DECOY_DB) under its own random master key. That key is wrapped by an Argon2id key from the PIN
+// in `duress` { salt, wrapped } on the vault record. Every vault carries a `duress` slot, and with no
+// PIN set it holds a wrapping of a random key nobody has, so the record alone does not say whether a
+// PIN exists. Nothing in the decoy can reach the real master key or the real database.
 
 import { seal, open, deriveKek, storeKey, KDF_DEFAULT } from './crypto.js';
 import { hkdf, sha256 } from '../vendor/noble.js';
 import { utf8, pack, unpack, randomBytes, concat, lp, equal } from './bytes.js';
 
 const DB_NAME = 'deadrop';
+const DECOY_DB = 'deadrop-d';
+const DURESS_AD = utf8('deadrop/v1/duress');
+/** A duress PIN is 4 to 8 digits. Only an entry of that shape is also tried against the duress slot. */
+export const PIN_RE = /^[0-9]{4,8}$/;
 const STORES = ['meta', 'kv', 'contacts', 'invites', 'messages', 'outbox', 'files'];
 const VAULT_AD = utf8('deadrop/v1/vault');
 const PASSKEY_INFO = utf8('deadrop/v1/passkey');
@@ -30,9 +40,12 @@ function passkeyKek(prf, salt) {
   return hkdf(sha256, prf, salt, PASSKEY_INFO, 32);
 }
 
-function openDb() {
+/** A duress slot that no PIN opens: what every vault holds until a PIN is set. */
+const dummyDuress = () => ({ salt: randomBytes(16), wrapped: seal(randomBytes(32), randomBytes(32), DURESS_AD) });
+
+function openDb(name = DB_NAME) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);   // 2 added the `files` store
+    const req = indexedDB.open(name, 2);   // 2 added the `files` store
     req.onupgradeneeded = () => { for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s); };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -42,6 +55,12 @@ function openDb() {
 
 const done = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 const getVault = (db) => done(db.transaction('meta').objectStore('meta').get('vault'));
+const deleteDb = (name) => new Promise((resolve, reject) => {
+  const req = indexedDB.deleteDatabase(name);
+  req.onsuccess = () => resolve();
+  req.onerror = () => reject(req.error);
+  req.onblocked = () => resolve();
+});
 const txDone = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error || new Error('storage write failed')); });
 
 export class WrongPassphrase extends Error {
@@ -49,9 +68,12 @@ export class WrongPassphrase extends Error {
 }
 
 export class Store {
-  #db; #key; #mk;
+  #db; #key; #mk; #decoy;
 
-  constructor(db, mk) { this.#db = db; this.#mk = mk; this.#key = storeKey(mk); }
+  constructor(db, mk, decoy = false) { this.#db = db; this.#mk = mk; this.#key = storeKey(mk); this.#decoy = decoy; }
+
+  /** True when the duress PIN opened this store. Only the duress settings look at it, so the decoy can say "off". */
+  get decoy() { return this.#decoy; }
 
   static async exists() {
     const db = await openDb();
@@ -69,7 +91,7 @@ export class Store {
   static async #writeVault(db, mk, passphrase, kdf) {
     const salt = randomBytes(16);
     const kek = await deriveKek(passphrase, salt, kdf);
-    await Store.#editVault(db, (old) => ({ ...old, v: 1, kdf, salt, wrapped: seal(kek, mk, VAULT_AD) }));
+    await Store.#editVault(db, (old) => ({ duress: dummyDuress(), ...old, v: 1, kdf, salt, wrapped: seal(kek, mk, VAULT_AD) }));
   }
 
   /** Read, change and write the vault record in one transaction. */
@@ -98,7 +120,7 @@ export class Store {
       const check = meta.get('vault');
       check.onsuccess = () => {
         if (check.result) return tx.abort();   // another tab set up in the meantime
-        meta.put({ v: 1, kdf, salt, wrapped: seal(kek, mk, VAULT_AD) }, 'vault');
+        meta.put({ v: 1, kdf, salt, wrapped: seal(kek, mk, VAULT_AD), duress: dummyDuress() }, 'vault');
         for (const o of ops) tx.objectStore(o.store).put(store.#enc(o.store, o.key, o.value), o.key);
       };
       await txDone(tx);
@@ -129,12 +151,14 @@ export class Store {
 
   /** Wrap the master key for a passkey whose PRF output for `salt` is `prf`. */
   async addPasskey(id, salt, prf) {
+    this.#realOnly();
     if (!(id instanceof Uint8Array) || !id.length || id.length > 1023 || !(salt instanceof Uint8Array) || salt.length !== 32) throw new Error('That passkey cannot be used.');
     const entry = { id, salt, wrapped: seal(passkeyKek(prf, salt), this.#mk, passkeyAd(id)), createdAt: Date.now() };
     await Store.#editVault(this.#db, (v) => ({ ...v, passkeys: [...(v.wrapped && v.passkeys || []).filter((p) => !equal(p.id, id)), entry] }));
   }
 
   async removePasskey(id) {
+    this.#realOnly();
     await Store.#editVault(this.#db, (v) => ({ ...v, passkeys: (v.passkeys || []).filter((p) => !equal(p.id, id)) }));
   }
 
@@ -142,11 +166,58 @@ export class Store {
     const db = await openDb();
     const vault = await getVault(db);
     if (!vault) { db.close(); throw new Error('Nothing to unlock.'); }
-    const kek = await deriveKek(passphrase, vault.salt, vault.kdf);
+    // An entry shaped like a PIN is always tried against both slots, so it takes the same time whichever opens.
+    const pin = PIN_RE.test(passphrase) && vault.duress;
+    const [kek, dkek] = await Promise.all([deriveKek(passphrase, vault.salt, vault.kdf), pin ? deriveKek(passphrase, vault.duress.salt, vault.kdf) : null]);
     let mk;
-    try { mk = open(kek, vault.wrapped, VAULT_AD); } catch { db.close(); throw new WrongPassphrase(); }
-    await Store.#renewTrust(db);
-    return new Store(db, mk);
+    try { mk = open(kek, vault.wrapped, VAULT_AD); } catch { /* not the passphrase */ }
+    if (mk) {
+      if (!vault.duress) await Store.#editVault(db, (v) => ({ ...v, duress: v.duress || dummyDuress() })).catch(() => {});   // vaults made before 1.6
+      await Store.#renewTrust(db);
+      return new Store(db, mk);
+    }
+    let dmk;
+    if (dkek) try { dmk = open(dkek, vault.duress.wrapped, DURESS_AD); } catch { /* not the PIN either */ }
+    db.close();
+    if (!dmk) throw new WrongPassphrase();
+    // The decoy: nothing about trust or passkeys changes, so the real vault stays exactly as it was.
+    return new Store(await openDb(DECOY_DB), dmk, true);
+  }
+
+  // ---------- duress PIN ----------
+
+  /**
+   * Set (or replace) the duress PIN and make the decoy vault from `ops` ({ store, key, value }), replacing
+   * any earlier decoy. The PIN may not be the passphrase. Only the real vault can do this.
+   */
+  async setDuress(pin, ops) {
+    if (this.#decoy) throw new Error('Could not change this setting.');
+    if (!PIN_RE.test(pin)) throw new Error('Use 4 to 8 digits.');
+    const vault = await getVault(this.#db);
+    let same = false;
+    try { open(await deriveKek(pin, vault.salt, vault.kdf), vault.wrapped, VAULT_AD); same = true; } catch { /* good: it is not the passphrase */ }
+    if (same) throw new Error('Choose a PIN that is not your passphrase.');
+    const dmk = randomBytes(32);
+    await deleteDb(DECOY_DB);
+    const ddb = await openDb(DECOY_DB);
+    try {
+      const decoy = new Store(ddb, dmk, true);
+      const tx = ddb.transaction(STORES, 'readwrite');
+      for (const o of ops) tx.objectStore(o.store).put(decoy.#enc(o.store, o.key, o.value), o.key);
+      await txDone(tx);
+    } finally { ddb.close(); }
+    const salt = randomBytes(16);
+    const dkek = await deriveKek(pin, salt, vault.kdf);
+    await Store.#editVault(this.#db, (v) => ({ ...v, duress: { salt, wrapped: seal(dkek, dmk, DURESS_AD) } }));
+    await this.put('kv', 'duress', { setAt: Date.now() });
+  }
+
+  /** Turn the duress PIN off: the slot goes back to one no PIN opens, and the decoy is deleted. */
+  async clearDuress() {
+    if (this.#decoy) throw new Error('Could not change this setting.');
+    await Store.#editVault(this.#db, (v) => ({ ...v, duress: dummyDuress() }));
+    await this.del('kv', 'duress');
+    await deleteDb(DECOY_DB);
   }
 
   // ---------- trusted device ----------
@@ -188,6 +259,7 @@ export class Store {
 
   /** Trust this device for `days` days (0: until it is locked on purpose). */
   async enableTrust(days) {
+    this.#realOnly();
     if (!Number.isInteger(days) || days < 0 || days > 365) throw new Error('Choose how long to stay unlocked.');
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     const iv = randomBytes(12);
@@ -195,26 +267,27 @@ export class Store {
     await Store.#editMeta(this.#db, 'trust', () => ({ key, iv, wrapped, days, createdAt: Date.now(), expires: days ? Date.now() + days * DAY : 0, locked: false }));
   }
 
-  async disableTrust() { await Store.#editMeta(this.#db, 'trust', () => undefined); }
+  async disableTrust() { this.#realOnly(); await Store.#editMeta(this.#db, 'trust', () => undefined); }
 
   /** "Lock now": the next start asks for the passphrase or a passkey, even on a trusted device. */
-  async lockTrust() { await Store.#editMeta(this.#db, 'trust', (t) => (t ? { ...t, locked: true } : undefined)); }
+  async lockTrust() { if (this.#decoy) return; await Store.#editMeta(this.#db, 'trust', (t) => (t ? { ...t, locked: true } : undefined)); }
 
   async changePassphrase(current, next) {
+    if (this.#decoy) throw new WrongPassphrase();
     const vault = await getVault(this.#db);
     const kek = await deriveKek(current, vault.salt, vault.kdf);
     try { open(kek, vault.wrapped, VAULT_AD); } catch { throw new WrongPassphrase(); }
     await Store.#writeVault(this.#db, this.#mk, next, KDF_DEFAULT);
   }
 
-  static wipe() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.deleteDatabase(DB_NAME);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => resolve();
-    });
+  /** Erase everything on this device: the vault and the decoy, whichever one is open. */
+  static async wipe() {
+    await deleteDb(DECOY_DB).catch(() => {});
+    await deleteDb(DB_NAME);
   }
+
+  /** Settings that live on the real vault record (passkeys, trust) cannot be changed from the decoy. */
+  #realOnly() { if (this.#decoy) throw new Error('Could not change this setting.'); }
 
   close() { this.#db.close(); this.#key = null; this.#mk = null; }
 
