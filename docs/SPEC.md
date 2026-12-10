@@ -126,6 +126,15 @@ Until a pair is connected, messages between them are not delivered; the group he
 - Restored contacts have no session. The app shows them as "Reconnect needed" (workstream G renders this); pairing again with the same person re-attaches the new session to the existing contact and history, which the engine already does by matching identity keys.
 - The restore screen says this in one or two plain sentences before the person starts.
 
+### V4a. Automatic backups (Deadrop Pro)
+- Settings › Backup › "Set up automatic backups": a schedule (every day or every week), a backup passphrase (at least 12 characters, twice), then a folder. Pro only; without Pro the button opens the Pro dialog, and an existing setup shows as paused.
+- The passphrase is not stored. Its Argon2id key, with the salt and KDF parameters it was made with, is kept as kv `autobackup` in the encrypted store (`core/autobackup.js`), so later backups need no passphrase. Every file is an ordinary V2 backup (the header carries that salt), built by the same allow-list (V3), and opens with "Restore a backup" and the passphrase.
+- Where: in the iPhone, iPad and Mac app, a folder picked in Files (iCloud Drive or any other provider), kept as a bookmark by the app's `BackupFolder` plugin (`native/ios/App/App/BackupFolder.swift`). On the web, a folder through the File System Access API (Chromium browsers); its handle lives in a separate IndexedDB database `deadrop-backup-folder`, deleted with "Erase everything".
+- When: only while Deadrop is open and unlocked: 20 s after unlocking, 5 s after the app comes back to the front, and every 30 min. A backup is made when the last one is older than the schedule; after a failure Deadrop waits 6 hours before trying again on its own. "Back up now" runs one at once.
+- Files are named `deadrop-auto-YYYY-MM-DD-HHMM.deadrop`. After each write, all but the newest 5 files with that pattern are deleted; nothing else in the folder is touched.
+- Turning off deletes the stored key and the folder reference; files already in the folder stay.
+- Tests: `test/autobackup.test.mjs`, `test/autobackup.e2e.mjs`.
+
 ### V5. Acceptance
 - `test/vault.e2e.mjs`: (a) with a Chromium virtual authenticator that supports PRF (CDP `WebAuthn.addVirtualAuthenticator` with `hasPrf: true`), enrol a passkey, reload, unlock with it, see existing chats; change the passphrase and unlock with the passkey again; remove the passkey and confirm the button is gone. (b) Two users chat; one exports; a fresh browser context restores: history and the contact are present, the contact is session-less, the exported file contains none of the test message text or names in clear, and a wrong backup passphrase restores nothing. (c) After restore, pairing again with the same contact reconnects and a new message goes through into the same chat.
 - A unit test that the exported plaintext structure contains no `ratchet`, `myTok`, `peer`, `token` or invite fields.

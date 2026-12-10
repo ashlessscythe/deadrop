@@ -11,3 +11,8 @@
 
 .sheet input[type=file] { width: 100%; min-height: 2.75rem; padding: 0.35rem; border: 1px dashed var(--line); border-radius: min(12px, var(--radius)); color: var(--text); background: transparent; }
 .sheet input[type=file]::file-selector-button { min-height: 2rem; margin-right: 0.7rem; padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
+
+/* Automatic backups (Pro), under Backup in Settings. */
+.autobackup { margin-top: 0.6rem; }
+.autobackup h3 .pro-tag { margin-left: 0.4rem; padding: 0 0.3rem; border: 1px solid currentColor; border-radius: 3px; font-size: 0.6rem; letter-spacing: 0.08em; vertical-align: middle; }
+.autobackup p { margin: 0; }

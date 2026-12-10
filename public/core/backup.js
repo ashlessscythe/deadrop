@@ -217,11 +217,25 @@ function checkKdf(kdf) {
 
 /** Encrypt backup contents. Returns the bytes of the .deadrop file. */
 export async function encryptBackup(contents, passphrase, kdf = BACKUP_KDF) {
+  return encryptBackupWithKey(contents, await backupKey(passphrase, kdf));
+}
+
+/**
+ * The key a backup passphrase makes: { key, salt, kdf }. Automatic backups (core/autobackup.js) make it once,
+ * keep it in the encrypted store, and so never need the passphrase again. Files made with it open with the passphrase.
+ */
+export async function backupKey(passphrase, kdf = BACKUP_KDF) {
   if (typeof passphrase !== 'string' || passphrase.length < MIN_BACKUP_PASSPHRASE) throw new BackupError(`Use at least ${MIN_BACKUP_PASSPHRASE} characters for the backup passphrase.`);
-  const plain = pack(backupContents(contents, contents.exportedAt));   // checked again here so no caller can skip the allow-list
   const salt = randomBytes(16);
+  kdf = checkKdf(kdf);
+  return { key: await deriveKek(passphrase, salt, kdf), salt, kdf };
+}
+
+/** Encrypt backup contents under a key from backupKey(). Same file format: the header names the salt the key was made with. */
+export function encryptBackupWithKey(contents, { key, salt, kdf }) {
+  if (!(key instanceof Uint8Array) || key.length !== 32 || !(salt instanceof Uint8Array) || salt.length !== 16) throw new BackupError('The backup key is damaged.');
+  const plain = pack(backupContents(contents, contents.exportedAt));   // checked again here so no caller can skip the allow-list
   const header = utf8(JSON.stringify({ format: 'deadrop-backup', v: 1, kdf: checkKdf(kdf), salt: b64u(salt) }));
-  const key = await deriveKek(passphrase, salt, kdf);
   return concat(header, Uint8Array.of(10), seal(key, plain, header));
 }
 

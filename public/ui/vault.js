@@ -8,6 +8,7 @@ import { exportBackup, decryptBackup, restoreOps, backupFileName, BackupError, M
 import { randomBytes, b64u, unb64u, utf8, equal } from '../core/bytes.js';
 import { h, toast, sheet, confirmDialog, passField } from './dom.js';
 import { native, relayOrigin } from '../core/platform.js';
+import * as autoBackup from './autobackup.js';
 
 // ---------- passkeys (WebAuthn with the PRF extension) ----------
 
@@ -364,6 +365,8 @@ function backupBlock(M) {
     h('h3', {}, 'Backup'),
     h('p', { class: 'muted small' }, 'Save an encrypted file with your contacts and chats, to move to a new device or recover from a lost one. After restoring, each contact has to scan a new code with you before you can message again.'),
     h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', 'data-vault': 'export', onclick: () => showExport(M) }, 'Export encrypted backup')),
+
+    autoBackup.settingsBlock(M),
   ];
 }
 

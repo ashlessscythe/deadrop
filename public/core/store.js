@@ -283,6 +283,7 @@ export class Store {
   /** Erase everything on this device: the vault and the decoy, whichever one is open. */
   static async wipe() {
     await deleteDb(DECOY_DB).catch(() => {});
+    await deleteDb('deadrop-backup-folder').catch(() => {});   // automatic-backup folder handles (ui/autobackup.js)
     await deleteDb(DB_NAME);
   }
 

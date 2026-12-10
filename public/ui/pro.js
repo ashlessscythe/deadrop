@@ -15,8 +15,9 @@ export const PERKS = [
   '4 more message bubble styles: round, sharp, terminal and glass',
   '7 more fonts: Fira Code, Geist Mono, Martian Mono, Red Hat Mono, Caveat, Dancing Script and Shantell Sans',
   'Link up to 5 devices (2 without Pro)',
+  'Automatic encrypted backups every day or week, to iCloud Drive or a folder you choose',
 ];
-export const FREE = 'Messaging, groups, files, backups, passkeys and every privacy and security feature are the same for everyone and always free, along with 2 linked devices and the 8 standard themes. If Pro ever ends, nothing stops working: you just cannot link another device.';
+export const FREE = 'Messaging, groups, files, encrypted backups you make yourself, passkeys and every privacy and security feature are the same for everyone and always free, along with 2 linked devices and the 8 standard themes. If Pro ever ends, nothing you have stops working: automatic backups pause and you cannot link another device.';
 
 const P = globalThis.ProLine;
 const store = globalThis.DeadropNative?.store?.available ? globalThis.DeadropNative.store : null;

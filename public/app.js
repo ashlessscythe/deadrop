@@ -7,6 +7,7 @@ import { parseInvite } from './core/crypto.js';
 import { canPost } from './core/groups.js';
 import { THEMES, PRO_THEMES, isProTheme, BACKDROPS, BUBBLES, isPro, backdrop, setBackdrop, bubbleStyle, setBubbleStyle, refreshLook, currentTheme, applyTheme, fxEnabled, setFxEnabled, h, icon, iconBtn, toast, sheet, confirmDialog, displayName, avatar, timeFmt, sameDay, listTime, dayLabel, logo, passField, TEXT_STEPS, TEXT_NAMES, textSize, setTextSize, systemTextAvailable, haptic, FONTS, currentFont, setFont } from './ui/dom.js';
 import * as vaultUi from './ui/vault.js';
+import * as autoBackup from './ui/autobackup.js';
 import * as devicesUi from './ui/devices.js';
 import * as pushUi from './ui/push.js';
 import { watchUpdates } from './ui/update.js';
@@ -321,6 +322,7 @@ function showMain() {
   if (pendingInvite) { const link = pendingInvite; pendingInvite = null; offerInvite(link); }
   else checkShared();
   vaultUi.quickUnlockOffer(M).then((card) => { if (card && list.isConnected) list.before(card); }).catch(() => {});
+  autoBackup.startAutoBackup(M);   // Pro: scheduled encrypted backups (ui/autobackup.js)
 }
 
 function syncActive() {
@@ -1389,7 +1391,7 @@ function showSettings() {
     h('h3', {}, 'Deadrop Pro'),
     pro ? h('p', { class: 'muted small' }, 'Deadrop Pro is on. Thank you for supporting Deadrop!')
       : h('div', { class: 'stack' },
-        h('p', { class: 'muted small' }, `Optional, ${native ? 'one purchase' : '$3.99 once'}. Adds looks and up to 5 linked devices. Everything that sends, stores or protects your messages is free for everyone.`),
+        h('p', { class: 'muted small' }, `Optional, ${native ? 'one purchase' : '$3.99 once'}. Adds looks, up to 5 linked devices and automatic backups. Everything that sends, stores or protects your messages is free for everyone.`),
         h('ul', { class: 'muted small pro-perks' }, PERKS.map((x) => h('li', {}, x)))),
     picker('Animated background', BACKDROPS, backdrop(), setBackdrop),
     picker('Bubble style', BUBBLES, bubbleStyle(), setBubbleStyle),
