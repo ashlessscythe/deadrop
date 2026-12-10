@@ -145,6 +145,7 @@ assert.equal(await p.evaluate(async () => {
 // Morphing preview text: a Settings switch; previews keep their real text for screen readers.
 await p.click('.pane.chat > .bar .icon-btn[aria-label="Back to chats"]').catch(() => {});
 await p.click('.bar .icon-btn[aria-label="Settings"]');
+await p.click('[data-set=appearance]');
 await p.locator('label.toggle:has-text("Morphing preview text") input').check();
 await p.click('dialog.sheet .sheet-head .icon-btn');
 await p.waitForSelector('.notes-row .contact-preview .morph-real');

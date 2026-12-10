@@ -48,6 +48,7 @@ await page.waitForSelector('.shell');
 
 // Free: the setup button opens the Pro dialog.
 await page.click('[aria-label="Settings"]');
+await page.click('[data-set=backup]');
 await page.click('[data-auto="setup"]');
 await page.waitForSelector('.spro');
 assert.match(await page.locator('.spro').innerText(), /Automatic backups are part of Deadrop Pro/);
@@ -59,6 +60,7 @@ await page.click('.spro .foot button');
 
 // Pro: set up, weekly, and the first backup is made at once.
 await page.click('[aria-label="Settings"]');
+await page.click('[data-set=backup]');
 await page.click('[data-auto="setup"]');
 await page.waitForSelector('dialog[data-kind="autobackup-setup"]');
 await page.selectOption('dialog[data-kind="autobackup-setup"] select', 'weekly');
@@ -120,6 +122,7 @@ step('a backup that is not due is not made again after unlocking');
 
 // Turn off: the key and the folder handle are forgotten, the files stay.
 await page.click('[aria-label="Settings"]');
+await page.click('[data-set=backup]');
 await page.click('[data-auto="off"]');
 await page.click('dialog[aria-label="Turn off automatic backups?"] button.danger');
 await page.waitForSelector('[data-auto="setup"]');

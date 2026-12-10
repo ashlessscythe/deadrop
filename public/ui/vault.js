@@ -474,6 +474,12 @@ function nativeUnlock({ onUnlocked, onError }) {
 }
 
 /** A <section class="group"> for Settings, or null. */
-export function settingsSection(M) {
-  return h('section', { class: 'group vault' }, passkeyBlock(M), trustBlock(M), duressBlock(M), backupBlock(M));
+/** Settings > Privacy & Security: Face ID or passkey, Stay unlocked, duress PIN. */
+export function securitySection(M) {
+  return h('section', { class: 'group vault' }, passkeyBlock(M), trustBlock(M), duressBlock(M));
+}
+
+/** Settings > Backup: export now, and automatic backups (Pro). */
+export function backupSection(M) {
+  return h('section', { class: 'group vault backup' }, backupBlock(M));
 }

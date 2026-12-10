@@ -23,9 +23,9 @@ async function user(name, pass) {
   await page.waitForSelector('.shell');
   return { ctx, page, name, pass };
 }
-const settings = async (u) => { await u.page.click('[aria-label="Settings"]'); await u.page.waitForSelector('dialog.sheet .vault'); };
+const settings = async (u) => { await u.page.click('[aria-label="Settings"]'); await u.page.click('[data-set=security]'); await u.page.waitForSelector('dialog.sheet .vault'); };
 const closeSheets = async (u) => { for (let i = 0; i < 5 && await u.page.locator('dialog.sheet[open]').count(); i++) { await u.page.keyboard.press('Escape'); await u.page.waitForTimeout(300); } };
-const lock = async (u) => { await settings(u); await u.page.click('dialog.sheet >> text="Lock now"'); await u.page.waitForSelector('#pass'); };
+const lock = async (u) => { await settings(u); await u.page.click('dialog.sheet >> text="Lock now" >> visible=true'); await u.page.waitForSelector('#pass'); };
 async function unlock(u, secret) {
   await u.page.fill('#pass', secret);
   await u.page.click('button[type=submit]');
@@ -37,7 +37,7 @@ const shot = async (u, file) => { if (shots) await u.page.screenshot({ path: `${
 
 const alice = await user('Alice', 'correct horse battery staple');
 await settings(alice);
-assert.doesNotMatch(await alice.page.locator('.vault').innerText(), /\bnull\b/, 'Settings show the word null');
+assert.doesNotMatch(await alice.page.locator('.vault:not(.backup)').innerText(), /\bnull\b/, 'Settings show the word null');
 await alice.page.click('[data-duress=set]');
 await alice.page.waitForSelector('dialog[data-kind=duress]');
 await shot(alice, '01-set-pin.png');

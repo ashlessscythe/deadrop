@@ -766,3 +766,45 @@ html[data-font] .composer textarea { font-size: max(16px, calc(1em * var(--font-
 .search-private { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
 .bar.searching ~ .quick-unlock { display: none; }
 .bar.searching ~ .quick-unlock + .contacts { padding-top: calc(var(--bar-h) + 0.6rem); }
+
+/* ---------- Settings: categories that open their own page (app.js showSettings) ---------- */
+dialog.sheet[data-kind="settings"] { height: calc(var(--vh) - 2.5rem); }
+dialog[data-kind="settings"] .sheet-body { padding: 0; display: block; }
+.settings { min-height: 100%; }
+.set-back { display: none; margin-left: -0.6rem; order: -1; }
+.set-nav { display: grid; gap: 0.9rem; padding: 1.1rem 1.1rem calc(1.1rem + var(--safe-b)); align-content: start; }
+.set-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: min(14px, var(--radius)); overflow: hidden;
+  background: color-mix(in srgb, var(--raised) 55%, transparent); }
+.set-list li + li { border-top: 1px solid var(--line); }
+.set-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3.4rem; padding: 0.5rem 0.75rem; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.set-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.set-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.set-row > svg { color: var(--muted); flex: none; }
+.set-ic { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 9px; flex: none; color: var(--accent-ink); background: var(--accent); box-shadow: var(--glow-accent); }
+.set-text { flex: 1; min-width: 0; display: grid; }
+.set-title { font-weight: 600; }
+.set-hint { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-lock .btn { width: 100%; display: inline-flex; justify-content: center; align-items: center; gap: 0.4rem; }
+.set-nav .list-foot { padding: 0; text-align: center; }
+.set-page { display: grid; gap: 1rem; align-content: start; padding: 1.1rem 1.1rem calc(1.1rem + var(--safe-b)); animation: set-in 0.28s var(--spring-soft, ease-out); }
+.set-page[hidden] { display: none; }
+.set-page > .group:first-of-type { border-top: 0; padding-top: 0; }
+.set-page-title { display: none; font-size: 1.25rem; }
+@keyframes set-in { from { transform: translateX(1.5rem); opacity: 0; } }
+/* Phone: the list and a page take turns. */
+@media (max-width: 760px) {
+  dialog[data-kind="settings"]:not([data-page=""]) .set-nav { display: none; }
+  dialog[data-kind="settings"]:not([data-page=""]) .set-back { display: inline-grid; }
+}
+/* iPad, Mac and wide windows: two panes, categories on the left. */
+@media (min-width: 761px) {
+  dialog.sheet[data-kind="settings"] { width: min(100vw - 3rem, 58rem); max-width: none; height: min(var(--vh) - 4rem, 56rem); }
+  dialog[data-kind="settings"] .sheet-body { overflow: hidden; display: flex; flex: 1; min-height: 0; }
+  .settings { display: grid; grid-template-columns: minmax(15rem, 19rem) 1fr; flex: 1; min-height: 0; }
+  .set-nav { overflow-y: auto; border-right: 1px solid var(--line); }
+  .set-pages { overflow-y: auto; min-height: 0; }
+  .set-page { padding: 1.3rem 1.6rem 2rem; animation: none; }
+  .set-page-title { display: block; }
+  .set-page > .group:first-of-type { border-top: 1px solid var(--line); padding-top: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { .set-page { animation: none; } }

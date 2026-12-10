@@ -47,6 +47,7 @@ await b.click('[data-link="new"]');
 const linkText = await b.getAttribute('dialog.sheet [data-link-text]', 'data-link-text', { timeout: 15000 });
 await unlock(a, A);
 await a.click('.bar .icon-btn[aria-label="Settings"]');
+await a.click('[data-set=devices]');
 await a.click('[data-link="existing"]');
 await a.fill('dialog[data-kind="link-existing"] input[type=url]', linkText);
 await a.click('dialog[data-kind="link-existing"] button[type=submit]');
@@ -61,11 +62,16 @@ step('linked, and the new device is introduced to Carol');
 
 // Settings: read receipts and the theme follow you.
 await a.click('dialog[data-kind="link-existing"] button:has-text("Done")');
+await a.click('.set-back');
+await a.click('[data-set=security]');
 await a.locator('dialog.sheet label.toggle:has-text("Send read receipts") input').uncheck();
+await a.click('.set-back');
+await a.click('[data-set=appearance]');
 await a.click('dialog.sheet .theme-card[data-theme="matrix"]');
 await b.waitForFunction(() => document.documentElement.dataset.theme === 'matrix', null, { timeout: 30000 });
 await b.click('.pane.chat .bar .icon-btn >> nth=0').catch(() => {});
 await b.click('.bar .icon-btn[aria-label="Settings"]');
+await b.click('[data-set=security]');
 assert.equal(await b.locator('dialog.sheet label.toggle:has-text("Send read receipts") input').isChecked(), false);
 await b.click('dialog.sheet .icon-btn[aria-label="Close"]');
 step('read receipts and theme follow you');
@@ -126,6 +132,7 @@ step('a group made on one device shows on the other, which posts in it');
 // Reset my safety number: the other device is removed, Carol moves to the new keys.
 await unlock(a, A);
 await a.click('.bar .icon-btn[aria-label="Settings"]');
+await a.click('[data-set=devices]');
 await a.click('[data-reset="identity"]');
 await a.click('dialog.sheet[aria-label="Reset your safety number?"] .btn.danger');
 await b.waitForSelector('#name', { timeout: 30000 });
