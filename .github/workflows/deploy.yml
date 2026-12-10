@@ -23,6 +23,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Stamp the web version
+        # public/version.json feeds the tiny version line under the chat list and in Settings (public/core/version.js).
+        # The app version is MARKETING_VERSION from the iOS project, so web and apps show the same number.
+        run: |
+          VERSION=$(grep -m1 -o 'MARKETING_VERSION = [0-9.]*' native/ios/App/App.xcodeproj/project.pbxproj | grep -o '[0-9.]*$')
+          printf '{"version":"%s","commit":"%s"}\n' "$VERSION" "${GITHUB_SHA::7}" > public/version.json
+          cat public/version.json
       - name: wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

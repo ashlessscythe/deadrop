@@ -173,6 +173,9 @@ a.btn.primary { color: var(--accent-ink); }
 /* The chat list is for tapping, not reading closely: a long press should not select a preview or pop up Copy / Look Up. */
 .pane.list { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pane.list input, .pane.list textarea { -webkit-user-select: text; user-select: text; }
+/* Tiny version line under the chat list (core/version.js). On iPhone it sits just above the home indicator. */
+.list-foot { flex: none; padding: 0.2rem 0.9rem max(0.35rem, calc(var(--safe-b) - 0.9rem)); font-size: 0.68rem; line-height: 1.2; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-foot:empty { display: none; }
 .share-pick { flex: none; max-height: 55vh; padding: 0; }   /* "Send to…" sheet for things shared from other apps */
 .contact { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.6rem; background: none; border: 0; border-radius: 14px; text-align: left; cursor: pointer; }
 .contact:hover, .contact.current { background: var(--raised); }
