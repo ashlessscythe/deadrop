@@ -814,3 +814,23 @@ dialog[data-kind="settings"] .sheet-body { padding: 0; display: block; }
 @media (prefers-reduced-motion: reduce) { .set-page { animation: none; } }
 /* Touch screens: a long press on a message opens its actions (ui/gestures.js) and never selects text; "Copy text" is in those actions. */
 @media (pointer: coarse) { .messages .msg, .messages .msg * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+/* Pinned messages: a bar under the chat header (newest pin first; tap cycles through them). */
+.pinbar { display: flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.4rem 0.25rem 0.8rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); flex: none; }
+.pinbar-go { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 0.55rem; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0.2rem 0; }
+.pinbar-icon { flex: none; font-size: 0.95rem; }
+.pinbar-text { min-width: 0; display: grid; line-height: 1.2; }
+.pinbar-label { font-size: 0.72rem; color: var(--accent); font-family: var(--font-ui); }
+.pinbar-text .clip { font-size: 0.88rem; }
+.pinbar-x { width: 2.2rem; height: 2.2rem; color: var(--muted); }
+.pinned-mark { font-size: 0.7em; }
+/* Message info */
+.info { display: grid; gap: 0.55rem; margin: 0; }
+.info-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.6rem; }
+.info dt { color: var(--muted); font-size: 0.85rem; }
+.info dd { margin: 0; overflow-wrap: anywhere; }
+/* Touch screens: holding anywhere in the app chrome (sheets, menus, headers, messages) never starts a text
+   selection or the iOS callout; only places you type into can be selected. Copying is done through menus. */
+@media (pointer: coarse) {
+  body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body :is(input, textarea, [contenteditable="true"]), body :is(input, textarea, [contenteditable="true"]) * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+}

@@ -14,7 +14,7 @@ import { watchUpdates } from './ui/update.js';
 import { attachButton, showSendFile, fileBlock } from './ui/files.js';
 import { micButton, voiceBlock, stopVoice } from './ui/voice.js';
 import { rich, plain, formatBar, continueList } from './ui/format.js';
-import { Notes, chatKey } from './core/notes.js';
+import { Notes, chatKey, NOTE_LIMITS } from './core/notes.js';
 import * as notesUi from './ui/notes.js';
 import * as notesDrag from './ui/notes-drag.js';
 import { morphAll, morphEnabled, setMorphEnabled } from './ui/morph.js';
@@ -617,7 +617,8 @@ function renderChat() {
   const v = buildView(false);
   ui.main = v;
   Object.assign(ui.els, v);
-  chat.replaceChildren(v.head, v.scroller, v.banner, v.lockbar, v.form);
+  v.pinbar = h('div', { class: 'pinbar', hidden: true });
+  chat.replaceChildren(v.head, v.pinbar, v.scroller, v.banner, v.lockbar, v.form);
   renderChatHead();
   syncComposer();
   syncReplyBar();
@@ -861,6 +862,7 @@ const TICKS = { queued: ['◷', 'Waiting to send'], sent: ['✓', 'Sent'], deliv
 
 /** Redraw the main chat, and the thread panel on top of it when one is open. */
 function renderMessages(forceBottom) {
+  renderPinbar();
   if (ui.main?.scroller) drawMessages(ui.main.scroller, null, null, forceBottom && !ui.thread);
   if (ui.thread) drawMessages(ui.els.scroller, ui.thread, ui.threadPeer, forceBottom);
 }
@@ -912,6 +914,7 @@ function drawMessages(s, thread, peer, forceBottom) {
         m.file?.voice ? voiceBlock(M, ui.chat, m) : m.file ? fileBlock(M, ui.chat, m) : null,
         m.body ? h('div', { class: 'body' }, rich(m.body)) : null,
         h('span', { class: 'meta' },
+          m.pin ? h('span', { class: 'pinned-mark', title: 'Pinned', 'aria-label': 'Pinned' }, '📌 ') : null,
           m.edited ? 'edited · ' : '', m.expiresAt ? [icon('clock', 11), ' '] : null, timeFmt.format(m.ts),
           status ? h('span', { class: 'ticks ' + m.status, title: status[1], 'aria-label': status[1] }, ' ' + status[0]) : null)),
       reacts.length || count || thread ? h('div', { class: 'under' }, reacts,
@@ -993,6 +996,71 @@ function jumpTo(id) {
   setTimeout(() => el.classList.remove('flash'), 1400);
 }
 
+/** Pinned messages of the open chat, newest pin first, in a bar under the header. Tapping it goes to
+ *  the pinned message, then the next one on the next tap. */
+function renderPinbar() {
+  const bar = ui.main?.pinbar;
+  if (!bar) return;
+  const pinned = ui.msgs.filter((m) => m.pin && m.from !== 'sys').sort((a, b) => b.pin - a.pin);
+  bar.hidden = !pinned.length;
+  if (!pinned.length) { bar.replaceChildren(); return; }
+  const at = Math.min(Number(bar.dataset.at) || 0, pinned.length - 1);
+  const m = pinned[at];
+  const text = plain(m.body) || (m.file?.voice ? 'Voice message' : m.file?.name) || '';
+  bar.replaceChildren(h('button', { class: 'pinbar-go', type: 'button', 'aria-label': `Pinned message${pinned.length > 1 ? ` ${at + 1} of ${pinned.length}` : ''}: ${text}`, onclick: () => {
+    if (m.th && m.id !== m.th && !ui.main.scroller.querySelector(`[data-id="${m.id}"]`)) openThread(m.th, m.pr || null);
+    else jumpTo(m.id);
+    bar.dataset.at = String((at + 1) % pinned.length);
+    renderPinbar();
+  } }, h('span', { class: 'pinbar-icon', 'aria-hidden': 'true' }, '📌'),
+    h('span', { class: 'pinbar-text' }, h('span', { class: 'pinbar-label' }, pinned.length > 1 ? `Pinned ${at + 1} of ${pinned.length}` : 'Pinned'), h('span', { class: 'clip' }, text))),
+  h('button', { class: 'icon-btn pinbar-x', type: 'button', 'aria-label': 'Unpin', title: 'Unpin', onclick: () => M.setMessagePinned(ui.chat, m.id, false).then(() => toast('Unpinned'), (ex) => toast(ex.message)) }, icon('close', 16)));
+}
+
+/** Keep a copy of a message (and its file) as a private note. */
+async function saveToNotes(cid, m) {
+  const conv = M.conversation(cid);
+  if (!N || !conv) return;
+  const who = m.from === 'me' ? 'You' : conv.gid ? M.memberName(conv.id, m.from) : displayName(conv);
+  const when = new Date(m.ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const what = m.file?.voice ? 'Voice message' : m.file ? m.file.name : '';
+  try {
+    let n = await N.create('note', { title: `${who}, ${when}`.slice(0, NOTE_LIMITS.title), body: (m.body || what).slice(0, NOTE_LIMITS.body) });
+    if (m.file && m.file.state !== 'gone' && !m.file.gone) {
+      if (m.file.state === 'remote') { toast('Downloading…', 1500); await M.downloadFile(cid, m.id); }
+      const bytes = await M.readFile(cid, m.id);
+      n = await N.addFile(n.id, { bytes, name: m.file.name, type: m.file.type, thumb: m.file.thumb });
+      const f = n?.files[n.files.length - 1];
+      if (f) noteFileSync.added(n.id, f);   // copied to our other devices
+    }
+    haptic('select');
+    toast('Saved to notes');
+  } catch (ex) { toast(ex.message || 'Could not save it to notes.', 5000); }
+}
+
+/** When a message was sent, delivered and read, and anything else about it. */
+function showInfo(cid, m) {
+  const conv = M.conversation(cid);
+  const full = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+  const row = (k, v) => (v ? h('div', { class: 'info-row' }, h('dt', {}, k), h('dd', {}, v)) : null);
+  const mine = m.from === 'me';
+  const who = mine ? 'You' : conv?.gid ? M.memberName(conv.id, m.from) : conv ? displayName(conv) : '';
+  const status = { queued: 'Waiting to send', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not delivered' }[m.status];
+  const known = (t, st) => (t ? full(t) : m.status === st || (st === 'delivered' && m.status === 'read') ? 'Yes' : null);
+  sheet('Message info', h('dl', { class: 'info' },
+    row('From', who),
+    row(mine ? 'Sent' : 'Sent (their clock)', full(m.ts)),
+    mine && !conv?.gid ? row('Delivered', known(m.dAt, 'delivered')) : null,
+    mine && !conv?.gid ? row('Read', known(m.rAt, 'read') || (m.status === 'delivered' ? 'Not yet, or read receipts are off' : null)) : null,
+    mine ? row('Status', status) : null,
+    mine && conv?.gid && m.reached ? row('Reached', `${m.reached} ${m.reached === 1 ? 'person' : 'people'}`) : null,
+    m.edited ? row('Edited', 'Yes') : null,
+    m.pin ? row('Pinned', full(m.pin)) : null,
+    m.expiresAt ? row('Disappears', full(m.expiresAt)) : null,
+    m.file ? row(m.file.voice ? 'Voice message' : 'File', m.file.voice ? `${Math.round(m.file.voice.ms / 1000)} s, ${sizeLabel(m.file.size)}` : `${m.file.name}, ${sizeLabel(m.file.size)}`) : null,
+    row('Encryption', 'End-to-end. The relay only saw scrambled data.')));
+}
+
 function showActions(m) {
   const cid = ui.chat;
   const mine = m.from === 'me';
@@ -1009,8 +1077,11 @@ function showActions(m) {
       locked ? null : act('Reply', () => startReply(m.id, !!ui.thread)),
       !ui.thread && !locked && canThread(m) && act('Reply in thread', () => startReply(m.id, true)),
       !ui.thread && [...threadsOf(ui.msgs, !!conv.gid).values()].filter((t) => t.root === m.id).map((t) => act(conv.gid ? `Open thread with ${M.memberName(conv.id, t.peer)}` : 'Open thread', () => openThread(m.id, t.peer))),
-      act('Copy text', async () => { try { await navigator.clipboard.writeText(m.body); toast('Copied'); } catch { toast('Could not copy'); } }),
+      m.body ? act('Copy text', async () => { try { await navigator.clipboard.writeText(m.body); toast('Copied'); } catch { toast('Could not copy'); } }) : null,
+      act(m.pin ? 'Unpin' : 'Pin', () => M.setMessagePinned(cid, m.id, !m.pin).then(() => { haptic('select'); toast(m.pin ? 'Unpinned' : 'Pinned to the top of the chat'); }, oops)),
+      act('Save to notes', () => saveToNotes(cid, m)),
       mine && !locked && act('Edit', () => setEditing(m.id)),
+      act('Info', () => showInfo(cid, m)),
       act(mine && !locked ? 'Delete for everyone' : 'Delete for me', async () => {
         let text = 'The message is removed from this device only.';
         if (mine && !locked) text = conv.gid ? 'The message is removed here and for everyone in the group the next time they connect.' : 'The message is removed here and on their device the next time it connects.';

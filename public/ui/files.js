@@ -7,6 +7,7 @@
 import { h, icon, toast, sheet } from './dom.js';
 import { MAX_FILE, MAX_THUMB, INLINE_TYPES, safeName, sizeLabel } from '../core/files.js';
 import { native } from '../core/platform.js';
+import { zoomable } from './zoom.js';
 
 const REENCODE = ['image/jpeg', 'image/png', 'image/webp'];
 const urls = new Map();   // message id -> object URL of its thumbnail
@@ -127,7 +128,7 @@ async function view(M, cid, m) {
   const bytes = await M.readFile(cid, m.id);
   const url = URL.createObjectURL(new Blob([bytes], { type: m.file.type }));
   sheet(m.file.name, [
-    h('img', { class: 'file-full', src: url, alt: m.file.name }),
+    zoomable(h('img', { class: 'file-full', src: url, alt: m.file.name, draggable: 'false' })),
     h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => save(bytes, m.file.name) }, 'Save')),
   ], { onClose: () => URL.revokeObjectURL(url), wide: true });
 }
@@ -185,7 +186,7 @@ export function storedFileBlock(f, read, { onRemove, onGet } = {}) {
     if (!inline) return save(bytes, f.name);
     const url = URL.createObjectURL(new Blob([bytes], { type: f.type }));
     sheet(f.name, [
-      h('img', { class: 'file-full', src: url, alt: f.name }),
+      zoomable(h('img', { class: 'file-full', src: url, alt: f.name, draggable: 'false' })),
       h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => save(bytes, f.name) }, 'Save')),
     ], { onClose: () => URL.revokeObjectURL(url), wide: true });
   };
