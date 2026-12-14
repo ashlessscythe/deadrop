@@ -14,6 +14,14 @@ export const MAX_THUMB = 16 * 1024;
 export const MAX_FILE_NAME = 120;
 /** The only types ever shown inside the app. Everything else is only offered as a download. */
 export const INLINE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+/**
+ * Voice messages are ordinary files with a `voice` note ({ ms, w }): length in milliseconds and a small
+ * waveform (one byte per bar). Only these audio types are ever played, and only from a voice message.
+ * Apps without voice messages drop the note and show the recording as a file to save.
+ */
+export const VOICE_TYPES = ['audio/mp4', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/mpeg'];
+export const MAX_VOICE_MS = 10 * 60 * 1000;
+export const WAVE_BARS = 48;
 
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const TYPE_RE = /^[a-z0-9][a-z0-9.+-]{0,40}\/[a-z0-9][a-z0-9.+-]{0,60}$/;
@@ -75,6 +83,8 @@ export function parseMeta(f) {
     if (!(f.thumb instanceof Uint8Array) || f.thumb.length === 0 || f.thumb.length > MAX_THUMB) return null;
     meta.thumb = f.thumb.slice();
   }
+  const voice = parseVoice(f.voice, meta.type);
+  if (voice) meta.voice = voice;
   // Linked devices (docs/SYNC.md, F1): the one copy waits in this mailbox, shared by all of the recipient's devices.
   // The origin here is only checked for shape: it is untrusted input from the sender, and copySource() must
   // allow it before anything is fetched, so a file can never make this device contact a server of the sender's choosing.
@@ -86,6 +96,33 @@ export function parseMeta(f) {
     meta.at = { relay: f.at.relay, sid: f.at.sid };
   }
   return meta;
+}
+
+/** Check a voice note from a peer. Anything off only drops the note: the file still arrives as a file. */
+export function parseVoice(v, type) {
+  if (!v || typeof v !== 'object' || !VOICE_TYPES.includes(type)) return null;
+  if (!Number.isSafeInteger(v.ms) || v.ms < 1 || v.ms > MAX_VOICE_MS) return null;
+  if (!(v.w instanceof Uint8Array) || v.w.length > 64) return null;
+  return { ms: v.ms, w: v.w.slice() };
+}
+
+/** 0:07, 1:23, 10:00 */
+export function voiceLabel(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Squeeze level samples (0..1) into `bars` bytes, each bar the loudest sample it covers, scaled to the loudest bar. */
+export function waveform(levels, bars = WAVE_BARS) {
+  const n = Math.min(bars, levels.length);
+  const raw = Array.from({ length: n }, (_, i) => {
+    const a = Math.floor((i * levels.length) / n), b = Math.max(a + 1, Math.floor(((i + 1) * levels.length) / n));
+    let peak = 0;
+    for (let j = a; j < b; j++) peak = Math.max(peak, Number(levels[j]) || 0);
+    return peak;
+  });
+  const top = Math.max(...raw, 1e-6);
+  return Uint8Array.from(raw, (v) => Math.round(Math.min(1, v / top) * 255));
 }
 
 /**

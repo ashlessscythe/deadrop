@@ -111,7 +111,7 @@ export function showSendFile(M, cid, file, { re, onDone } = {}) {
   caption.focus();
 }
 
-function save(bytes, name) {
+export function save(bytes, name) {
   // In the apps a download link does nothing: hand the file to the system share sheet instead.
   if (native) return void native.saveFile(bytes, safeName(name)).catch(() => toast('Could not save the file.'));
   // Always saved as plain data, whatever the sender said the type was.
