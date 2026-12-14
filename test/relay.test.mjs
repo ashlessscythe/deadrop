@@ -215,8 +215,10 @@ await p2.next();
   assert.equal((await q3.next()).id, late.id, 'still waiting until acknowledged itself');
 
   // One sender (send token) is rate limited: a script hammering a mailbox gets 429 ("busy, try later").
+  // The limit (120 a minute) counts in fixed one-minute windows, so a run that crosses a minute boundary can
+  // split the flood between two windows: 241 sends always put more than 120 into one of them. Stop at the first 429.
   let busy = 0;
-  for (let i = 0; i < 140; i++) if ((await post(qs, qtok, new Uint8Array([1]))).status === 429) busy++;
+  for (let i = 0; i < 2 * 120 + 1 && !busy; i++) if ((await post(qs, qtok, new Uint8Array([1]))).status === 429) busy++;
   assert.ok(busy > 0, 'a flood from one sender is slowed down');
 
   // File limits say which one was hit: one sender may hold 128 MB in a mailbox, the mailbox 200 MB.
