@@ -202,6 +202,15 @@ step('long press opens message actions');
 
 // --- the message menu: Pin, Info, Save to notes ---
 const menu = async (p, text, label) => { await p.locator('.msg', { hasText: text }).first().locator('.bubble').click(); await p.click(`dialog.sheet >> text="${label}"`); };
+await menu(alice, 'hold me', 'Select text');
+await alice.waitForSelector('dialog.sheet[open] .select-text >> text="hold me"');
+assert.equal(await alice.$eval('.select-text', (el) => getComputedStyle(el).userSelect), 'text', 'the Select text sheet allows selection');
+await alice.$eval('.select-text', (el) => { const r = document.createRange(); r.setStart(el.firstChild, 0); r.setEnd(el.firstChild, 4); getSelection().removeAllRanges(); getSelection().addRange(r); });
+await alice.click('dialog.sheet[open] >> text="Copy"');
+await alice.waitForSelector('.toast >> text=/Copied the selection|Could not copy/');
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+step('select text sheet');
 await menu(alice, 'hold me', 'Pin');
 await alice.waitForSelector('.pinbar:not([hidden]) >> text="hold me"');
 assert.equal(await alice.locator('.msg:has-text("hold me") .pinned-mark').count(), 1);

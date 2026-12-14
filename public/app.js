@@ -1061,6 +1061,20 @@ function showInfo(cid, m) {
     row('Encryption', 'End-to-end. The relay only saw scrambled data.')));
 }
 
+/** The whole message in a sheet where text can be selected, so part of a long message can be copied. */
+function showSelectText(m) {
+  const text = plain(m.body);
+  const box = h('div', { class: 'select-text', tabindex: '0' }, text);
+  const s = sheet('Select text', [
+    box,
+    h('div', { class: 'actions' },
+      h('button', { class: 'action', type: 'button', onclick: async () => {
+        const part = String(getSelection() || '');
+        try { await navigator.clipboard.writeText(part || text); toast(part ? 'Copied the selection' : 'Copied'); s.close(); } catch { toast('Could not copy'); }
+      } }, 'Copy')),
+  ]);
+}
+
 function showActions(m) {
   const cid = ui.chat;
   const mine = m.from === 'me';
@@ -1078,6 +1092,7 @@ function showActions(m) {
       !ui.thread && !locked && canThread(m) && act('Reply in thread', () => startReply(m.id, true)),
       !ui.thread && [...threadsOf(ui.msgs, !!conv.gid).values()].filter((t) => t.root === m.id).map((t) => act(conv.gid ? `Open thread with ${M.memberName(conv.id, t.peer)}` : 'Open thread', () => openThread(m.id, t.peer))),
       m.body ? act('Copy text', async () => { try { await navigator.clipboard.writeText(m.body); toast('Copied'); } catch { toast('Could not copy'); } }) : null,
+      m.body ? act('Select text', () => showSelectText(m)) : null,
       act(m.pin ? 'Unpin' : 'Pin', () => M.setMessagePinned(cid, m.id, !m.pin).then(() => { haptic('select'); toast(m.pin ? 'Unpinned' : 'Pinned to the top of the chat'); }, oops)),
       act('Save to notes', () => saveToNotes(cid, m)),
       mine && !locked && act('Edit', () => setEditing(m.id)),
