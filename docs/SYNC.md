@@ -79,6 +79,9 @@ device of each contact. Senders seal a message once per recipient device and onc
   Pins live on the contact or group record (`pin`), go in backups and the link package, and never leave our own
   devices; the relay and contacts never see them. Older apps ignore `pin`. A duress unlock opens the decoy, which
   has its own records, so real pins never show there.
+- O10. Pinned messages: `mpin` carries { c | g, id: the message, pin: when it was pinned, or 0 to unpin }. The pin
+  lives on our record of the message (`pin`), goes in backups, and never leaves our own devices; the other person,
+  the group and the relay never see it. Older apps ignore `mpin`. The decoy vault has its own messages.
 
 ## Files (F)
 - F1. A file goes to each person once, into the mailbox of the session we paired with. When they have more than

@@ -200,6 +200,76 @@ await alice.keyboard.press('Escape');
 await alice.waitForSelector('dialog.sheet', { state: 'detached' });
 step('long press opens message actions');
 
+// --- the message menu: Pin, Info, Save to notes ---
+const menu = async (p, text, label) => { await p.locator('.msg', { hasText: text }).first().locator('.bubble').click(); await p.click(`dialog.sheet >> text="${label}"`); };
+await menu(alice, 'hold me', 'Pin');
+await alice.waitForSelector('.pinbar:not([hidden]) >> text="hold me"');
+assert.equal(await alice.locator('.msg:has-text("hold me") .pinned-mark').count(), 1);
+await alice.fill('.composer textarea', 'second pin');
+await alice.click('.composer .icon-btn.send');
+await menu(alice, 'second pin', 'Pin');
+await alice.waitForSelector('.pinbar >> text="Pinned 1 of 2"');
+await alice.click('.pinbar-go');
+await alice.waitForSelector('.pinbar >> text="Pinned 2 of 2"');
+await alice.waitForSelector('.msg.flash');
+await menu(alice, 'second pin', 'Unpin');
+await alice.waitForSelector('.pinbar >> text="Pinned"');
+assert.equal(await bob.locator('.pinbar:not([hidden])').count(), 0, 'pins are private: the other person never sees them');
+step('pin and unpin messages; the bar cycles through pins');
+
+await bob.waitForSelector('.msg.them:has-text("hold me")');
+await alice.waitForSelector('.msg.me:has-text("hold me") .ticks.delivered, .msg.me:has-text("hold me") .ticks.read');
+await menu(alice, 'hold me', 'Info');
+await alice.waitForSelector('dialog.sheet .info >> text="Delivered"');
+assert.match(await alice.locator('dialog.sheet .info').innerText(), /Sent[\s\S]*Delivered[\s\S]*\d/);
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+step('info shows when it was sent and delivered');
+
+const noteKeys = (p) => p.evaluate(async () => {
+  const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
+  const keys = await new Promise((r) => { const q = db.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => r(q.result); });
+  db.close();
+  return keys.filter((k) => String(k).startsWith('note:')).length;
+});
+const notesBefore = await noteKeys(alice);
+await menu(alice, 'hold me', 'Save to notes');
+await alice.waitForSelector('.toast:has-text("Saved to notes")');
+assert.equal(await noteKeys(alice), notesBefore + 1);
+// A voice message keeps its recording with the note.
+await alice.locator('.msg.me .voice').last().locator('.voice-time').click();
+await alice.click('dialog.sheet >> text="Save to notes"');
+await alice.waitForSelector('.toast:has-text("Saved to notes") >> nth=0');
+await alice.waitForFunction(async (n) => {
+  const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
+  const keys = await new Promise((r) => { const q = db.transaction('files').objectStore('files').getAllKeys(); q.onsuccess = () => r(q.result); });
+  db.close();
+  return keys.some((k) => String(k).startsWith('note:'));
+});
+step('save to notes, with the file');
+
+// --- pictures can be pinched to zoom ---
+{
+  const png = await alice.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 200, height: 200 } });
+  await alice.setInputFiles('.icon-btn.attach input[type=file]', { name: 'pic.png', mimeType: 'image/png', buffer: png });
+  await alice.click('dialog.sheet .sendfile button[type=submit]');
+  await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+  await alice.click('.msg.me .file-act:has-text("View")');
+  await alice.waitForSelector('dialog.sheet .zoom-box img');
+  await alice.evaluate(() => {
+    const box = document.querySelector('.zoom-box'), r = box.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = (type, id, x) => box.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: 'touch', isPrimary: id === 1, clientX: x, clientY: cy }));
+    ev('pointerdown', 1, cx - 20); ev('pointerdown', 2, cx + 20);
+    ev('pointermove', 1, cx - 60); ev('pointermove', 2, cx + 60);
+    ev('pointerup', 1, cx - 60); ev('pointerup', 2, cx + 60);
+  });
+  const t = await alice.evaluate(() => document.querySelector('.zoom-box img').style.transform);
+  assert.match(t, /scale\(3\)/, `pinch zoom: ${t}`);
+  await alice.keyboard.press('Escape');
+  step('pinch to zoom a picture');
+}
+
 // --- a denied microphone gives a readable message, and nothing is stuck ---
 await alice.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); });
 await alice.click('.composer .icon-btn.mic');

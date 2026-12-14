@@ -108,6 +108,9 @@ function pickMessage(v) {
   if (v.edited) m.edited = true;
   if (v.read) m.read = true;
   if (v.expiresAt !== undefined) m.expiresAt = time(v.expiresAt, 'a message');
+  if (v.pin !== undefined) m.pin = time(v.pin, 'a message');
+  if (v.dAt !== undefined) m.dAt = time(v.dAt, 'a message');
+  if (v.rAt !== undefined) m.rAt = time(v.rAt, 'a message');
   // Files themselves are not in a backup; only the note that one was here.
   if (v.file !== undefined) {
     obj(v.file, 'a message');

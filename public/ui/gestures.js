@@ -137,7 +137,7 @@ addEventListener('touchstart', (e) => {
   hold = { x: e.touches[0].clientX, y: e.touches[0].clientY, timer: setTimeout(() => {
     hold = null;
     if (sw?.live) return;   // it turned into a swipe to reply
-    globalThis.DeadropNative?.haptic?.('medium');
+    globalThis.DeadropNative?.haptic?.('light');
     swallowClick = Date.now() + 800;   // the finger lifting must not also count as a tap (it would land on the sheet's backdrop and close it)
     document.dispatchEvent(new CustomEvent('deadrop:hold', { detail: { id } }));
   }, HOLD_MS) };

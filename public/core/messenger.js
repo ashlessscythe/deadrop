@@ -435,6 +435,12 @@ export class Messenger extends EventTarget {
       const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
       if (conv && (conv.pin || 0) !== p.pin) await this.#applyPin(conv, p.pin);
     }
+    else if (p?.t === 'mpin' && ID_RE.test(p.id) && Number.isSafeInteger(p.pin) && p.pin >= 0) {   // a pinned message (O10)
+      const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
+      const cid = conv && (conv.gid ? 'g_' + conv.gid : conv.id);
+      const msg = cid && await this.#msg(cid, p.id);
+      if (msg && msg.from !== 'sys' && (msg.pin || 0) !== p.pin) await this.#applyMsgPin(cid, msg, p.pin);
+    }
     else if (p?.t === 'contact') await this.#applyContact(p);
     else if (p?.t === 'group') await this.#applyGroup(p);
     else if (p?.t === 'blob-got' && device.did) await this.#blobGot(p.id, device.did);
@@ -1134,6 +1140,10 @@ export class Messenger extends EventTarget {
     if (!msg || msg.from !== 'me' || STATUS_RANK[status] <= STATUS_RANK[msg.status] && status !== 'failed') return;
     if (status === 'failed' && STATUS_RANK[msg.status] > 0) return;
     msg.status = status;
+    // When it got there and was read, for the message's Info. A read receipt also means it was delivered.
+    const now = Date.now();
+    if (status === 'delivered' || status === 'read') msg.dAt ??= now;
+    if (status === 'read') msg.rAt ??= now;
     await this.#putMsg(cid, msg);
   }
 
@@ -1446,6 +1456,29 @@ export class Messenger extends EventTarget {
       if (conv.gid) out.g = conv.gid; else out.c = b64u(conv.ik);
       await this.#syncOut(out);
     });
+  }
+
+  /**
+   * Pin a message to the top of its chat, or unpin it. Like a pinned chat it is private: it stays on this
+   * device's record of the message and goes only to our other devices (docs/SYNC.md, O10).
+   */
+  setMessagePinned(cid, id, on) {
+    return this.#locked(async () => {
+      const conv = this.#need(cid);
+      const msg = await this.#msg(cid, id);
+      if (!msg || msg.from === 'sys') throw new Error('That message is gone.');
+      if (!!msg.pin === !!on) return;
+      const pin = on ? Date.now() : 0;
+      await this.#applyMsgPin(cid, msg, pin);
+      const out = { t: 'mpin', id, pin };
+      if (conv.gid) out.g = conv.gid; else out.c = b64u(conv.ik);
+      await this.#syncOut(out);
+    });
+  }
+
+  async #applyMsgPin(cid, msg, pin) {
+    if (pin) msg.pin = pin; else delete msg.pin;
+    await this.#putMsg(cid, msg);
   }
 
   /** Save a pin (a time) or an unpin (0) on a chat. Caller holds the lock. */
