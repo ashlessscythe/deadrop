@@ -74,7 +74,6 @@ test('file names are made safe', () => {
   assert.ok(long.endsWith('.pdf'));
 });
 
-console.log(`\n${n} tests passed`);
 
 test('a shared copy is only fetched from our own relay or a linked device\'s', () => {
   const self = { relay: 'https://deadrop.example', sid: 'S'.repeat(22) };
@@ -96,3 +95,34 @@ test('a shared copy is only fetched from our own relay or a linked device\'s', (
   assert.equal(meta.at.relay, 'https://attacker.example');
   assert.equal(F.copySource(meta.at, self, ours), null);
 });
+
+test('voice notes are checked, and a bad one only drops the note', () => {
+  const ok = { id: 'B'.repeat(22), key: randomBytes(32), size: 40000, n: 1, name: 'Voice message.m4a', type: 'audio/mp4', voice: { ms: 7300, w: randomBytes(F.WAVE_BARS) } };
+  const meta = F.parseMeta(ok);
+  assert.equal(meta.voice.ms, 7300);
+  assert.equal(meta.voice.w.length, F.WAVE_BARS);
+  assert.notEqual(meta.voice.w, ok.voice.w, 'copied, not shared');
+  for (const patch of [{ type: 'image/jpeg' }, { type: 'text/html' }, { voice: { ms: 0, w: randomBytes(4) } }, { voice: { ms: F.MAX_VOICE_MS + 1, w: randomBytes(4) } },
+    { voice: { ms: 1.5, w: randomBytes(4) } }, { voice: { ms: 1000, w: randomBytes(65) } }, { voice: { ms: 1000, w: [1, 2] } }, { voice: 'yes' }]) {
+    const m = F.parseMeta({ ...ok, ...patch });
+    assert.ok(m, 'the file itself still arrives');
+    assert.equal(m.voice, undefined, JSON.stringify(patch));
+  }
+  for (const t of ['audio/webm', 'audio/ogg', 'audio/aac', 'audio/mpeg']) assert.ok(F.parseMeta({ ...ok, type: t }).voice);
+});
+
+test('voice labels and waveforms', () => {
+  assert.equal(F.voiceLabel(0), '0:00');
+  assert.equal(F.voiceLabel(7400), '0:07');
+  assert.equal(F.voiceLabel(83000), '1:23');
+  assert.equal(F.voiceLabel(F.MAX_VOICE_MS), '10:00');
+  assert.equal(F.waveform([]).length, 0);
+  assert.deepEqual([...F.waveform([0.1, 0.2])], [128, 255]);
+  const w = F.waveform(Array.from({ length: 1000 }, (_, i) => (i === 500 ? 0.5 : 0.05)));
+  assert.equal(w.length, F.WAVE_BARS);
+  assert.equal(Math.max(...w), 255);
+  assert.equal(w.filter((x) => x === 255).length, 1);
+  assert.deepEqual([...F.waveform([0, 0, 0])], [0, 0, 0]);
+});
+
+console.log(`\n${n} tests passed`);

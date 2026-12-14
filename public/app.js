@@ -12,6 +12,7 @@ import * as devicesUi from './ui/devices.js';
 import * as pushUi from './ui/push.js';
 import { watchUpdates } from './ui/update.js';
 import { attachButton, showSendFile, fileBlock } from './ui/files.js';
+import { micButton, voiceBlock, stopVoice } from './ui/voice.js';
 import { rich, plain, formatBar, continueList } from './ui/format.js';
 import { Notes, chatKey } from './core/notes.js';
 import * as notesUi from './ui/notes.js';
@@ -540,6 +541,8 @@ async function openChat(cid) {
 
 function closeChat() {
   closeThread();
+  ui.main?.mic?.cancelRecording();
+  stopVoice();
   ui.chat = null; ui.thread = null; M.activeThread = null; ui.editing = null; ui.replyTo = null; ui.msgs = [];
   ui.notes = null; ui.notesView = null;
   M.activeChat = null;
@@ -557,7 +560,10 @@ function buildView(thread) {
   const lockbar = h('div', { class: 'lockbar', hidden: true, role: 'status' });
   const input = h('textarea', { rows: 1, maxlength: 8000, 'aria-label': 'Message', placeholder: thread ? 'Reply in thread' : 'Message', enterkeyhint: coarse ? 'enter' : 'send' });
   const sendBtn = iconBtn('send', 'Send', () => submit(), 'send');
-  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+  // With nothing typed, the send button becomes the mic (if this device can record).
+  const mic = micButton(M, () => (lockedReason(M.conversation(ui.chat)) ? null : { cid: ui.chat, links: sendLinks(), onSent: (links) => { finishReply(links); stick(true); } }));
+  const syncMic = () => { const empty = !input.value.trim() && !ui.editing && !mic.hidden; sendBtn.hidden = empty; mic.classList.toggle('shown', empty); };
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; syncMic(); };
   input.addEventListener('input', grow);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.shiftKey || coarse) && !e.isComposing && continueList(input)) { e.preventDefault(); return; }
@@ -590,8 +596,9 @@ function buildView(thread) {
     if (attach.disabled) return;
     showSendFile(M, ui.chat, file, sendLinks());
   });
-  const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } }, fmt, attach, input, sendBtn);
-  return { head, scroller, input, banner, grow, lockbar, sendBtn, attach, form };
+  const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } }, fmt, attach, input, sendBtn, mic);
+  syncMic();
+  return { head, scroller, input, banner, grow, lockbar, sendBtn, attach, mic, form };
 }
 
 function renderChat() {
@@ -635,6 +642,7 @@ function syncComposer() {
     if (!v?.lockbar?.isConnected) continue;
     v.input.disabled = v.sendBtn.disabled = !!why;
     if (v.attach) v.attach.disabled = !!why;
+    if (v.mic) { v.mic.disabled = !!why; if (why) v.mic.cancelRecording(); }
     v.lockbar.hidden = !why;
     if (!why) continue;
     if (ui.editing) setEditing(null);
@@ -897,7 +905,7 @@ function drawMessages(s, thread, peer, forceBottom) {
         onclick: () => showActions(m), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showActions(m); } } },
         group && m.from !== 'me' ? h('span', { class: 'sender' }, who(m.from)) : null,
         quoted ? h(root ? 'button' : 'div', { class: 'quote', type: root ? 'button' : null, 'aria-label': root ? 'Jump to the message you replied to' : null, onclick: root ? (e) => { e.stopPropagation(); jumpTo(root.id); } : null }, h('span', { class: 'quote-who' }, root ? who(root.from) : 'Reply'), h('span', { class: 'clip' }, root ? plain(root.body) || root.file?.name || '' : 'Original message is gone')) : null,
-        m.file ? fileBlock(M, ui.chat, m) : null,
+        m.file?.voice ? voiceBlock(M, ui.chat, m) : m.file ? fileBlock(M, ui.chat, m) : null,
         m.body ? h('div', { class: 'body' }, rich(m.body)) : null,
         h('span', { class: 'meta' },
           m.edited ? 'edited · ' : '', m.expiresAt ? [icon('clock', 11), ' '] : null, timeFmt.format(m.ts),
@@ -949,6 +957,7 @@ function openThread(id, peer = null) {
 /** Close the thread panel and go back to the chat underneath. */
 function closeThread() {
   if (!ui.thread) return;
+  ui.els.mic?.cancelRecording();
   const layer = ui.layer;
   ui.thread = null; ui.threadPeer = null; ui.layer = null;
   if (M) M.activeThread = null;
@@ -1524,6 +1533,8 @@ function appStoreLink() {
 async function lockNow() {
   document.removeEventListener('visibilitychange', syncActive);
   closeThread();
+  ui.main?.mic?.cancelRecording();
+  stopVoice();
   try { await M.store.lockTrust(); } catch { /* nothing to lock */ }   // a trusted device asks again after Lock now
   M.lock();
   M = null;
