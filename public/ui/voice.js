@@ -244,17 +244,16 @@ export function micButton(M, target) {
     const time = h('span', { class: 'voice-time' }, voiceLabel(clip.voice.ms));
     const paint = () => {
       const a = cur.audio, total = Number.isFinite(a.duration) && a.duration ? a.duration : clip.voice.ms / 1000;
-      const on = !a.paused && !a.ended;
+      const on = isOn(a);
       play.replaceChildren(icon(on ? 'pause' : 'play', 18));
       play.setAttribute('aria-label', on ? 'Pause' : 'Play recording');
-      const upto = Math.round((a.currentTime / total) * bars.length);
-      bars.forEach((b, i) => b.classList.toggle('on', i < upto));
-      time.textContent = voiceLabel(on || a.currentTime > 0 ? a.currentTime * 1000 : clip.voice.ms);
+      const upto = Math.round((Math.min(a.currentTime, total) / total) * bars.length);
+      bars.forEach((b, i) => b.classList.toggle('on', (on || a.currentTime > 0.3) && i < upto));
+      time.textContent = voiceLabel(shownMs(a, clip.voice.ms, on));
     };
-    for (const ev of ['play', 'pause', 'timeupdate']) cur.audio.addEventListener(ev, paint);
-    cur.audio.addEventListener('ended', () => { cur.audio.currentTime = 0; paint(); });
+    track(cur.audio, paint);
     cur.audio.addEventListener('error', () => toast('This recording cannot be played back here, but it can still be sent.', 5000));
-    play.addEventListener('click', () => { if (cur.audio.paused) { stopVoice(); cur.audio.play().catch(() => {}); } else cur.audio.pause(); });
+    play.addEventListener('click', () => { if (!isOn(cur.audio)) { stopVoice(); cur.audio.play().catch(() => {}); } else cur.audio.pause(); });
     wave.addEventListener('click', (e) => {
       if (!Number.isFinite(cur.audio.duration)) return;
       const r = wave.getBoundingClientRect();
@@ -289,6 +288,28 @@ export function micButton(M, target) {
 
 // ---------- playback ----------
 
+/**
+ * Track whether an <audio> is really playing from its events, not from `paused`: WebKit can report a recording
+ * from MediaRecorder as not paused (or never ended) at its end, because such files often carry no duration.
+ */
+function track(a, onChange) {
+  a.dataset.on = '';
+  const set = (on) => { a.dataset.on = on ? '1' : ''; onChange(); };
+  a.addEventListener('playing', () => set(true));
+  a.addEventListener('pause', () => set(false));
+  a.addEventListener('error', () => set(false));
+  a.addEventListener('ended', () => { a.pause(); a.currentTime = 0; set(false); });
+  a.addEventListener('timeupdate', onChange);
+  a.addEventListener('loadedmetadata', onChange);
+}
+const isOn = (a) => a?.dataset.on === '1';
+/** The time to show: the position while playing or paused part-way, otherwise the recording's length. */
+function shownMs(a, ms, on) {
+  const at = Number.isFinite(a?.currentTime) ? a.currentTime * 1000 : 0;
+  if (on) return Math.min(at, ms);
+  return at > 300 && at < ms - 250 ? at : ms;   // a tiny offset at the start (WebKit recordings can begin past 0) is not "part-way"
+}
+
 let cur = null;   // { id, cid, audio, url }
 let rate = 1;
 const failed = new Set();
@@ -313,7 +334,7 @@ function fill(el) {
   const id = el.dataset.voice;
   const ms = Number(el.dataset.ms);
   const mine = cur?.id === id ? cur : null;
-  const playing = !!mine && !mine.audio.paused && !mine.audio.ended;
+  const playing = !!mine && isOn(mine.audio);
   const total = (mine && Number.isFinite(mine.audio.duration) && mine.audio.duration) || ms / 1000;
   const at = mine ? mine.audio.currentTime : 0;
   const btn = el.querySelector('.voice-play');
@@ -322,9 +343,9 @@ function fill(el) {
     btn.setAttribute('aria-label', playing ? 'Pause' : 'Play voice message');
   }
   const bars = el.querySelectorAll('.voice-wave i');
-  const upto = total ? Math.round((at / total) * bars.length) : 0;
-  bars.forEach((b, i) => b.classList.toggle('on', !!mine && i < upto));
-  el.querySelector('.voice-time').textContent = voiceLabel(mine && (playing || at > 0) ? at * 1000 : ms);
+  const upto = total ? Math.round((Math.min(at, total) / total) * bars.length) : 0;
+  bars.forEach((b, i) => b.classList.toggle('on', !!mine && (playing || at > 0.3) && i < upto));
+  el.querySelector('.voice-time').textContent = voiceLabel(mine ? shownMs(mine.audio, ms, playing) : ms);
   el.classList.toggle('playing', playing);
   const r = el.querySelector('.voice-rate');
   if (r) r.textContent = `${rate}×`;
@@ -332,7 +353,7 @@ function fill(el) {
 
 async function toggle(M, cid, m, btn) {
   if (cur?.id === m.id) {
-    if (cur.audio.paused || cur.audio.ended) await cur.audio.play().catch(() => {});
+    if (!isOn(cur.audio)) await cur.audio.play().catch(() => {});
     else cur.audio.pause();
     return paint(m.id);
   }
@@ -350,8 +371,7 @@ async function toggle(M, cid, m, btn) {
     audio.src = url;
     audio.playbackRate = rate;
     cur = { id: m.id, cid, audio, url };
-    for (const ev of ['play', 'pause', 'timeupdate', 'loadedmetadata']) audio.addEventListener(ev, () => paint(m.id));
-    audio.addEventListener('ended', () => { audio.currentTime = 0; paint(m.id); });
+    track(audio, () => paint(m.id));
     audio.addEventListener('error', () => { if (cur?.audio === audio) { failed.add(m.id); stopVoice(); toast('This voice message cannot be played on this device. You can save it instead.', 6000); } });
     try { await audio.play(); } catch (ex) {
       // A browser that wants a fresh tap after the download: the next tap plays it.

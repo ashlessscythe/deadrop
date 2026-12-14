@@ -142,9 +142,17 @@ await alice.waitForTimeout(1500);
 assert.equal(await alice.getAttribute('.composer', 'data-rec'), 'locked', 'still recording after letting go');
 await alice.click('.rec-stop');
 await alice.waitForSelector('.composer[data-rec="preview"] .rec-preview .voice-wave i');
+assert.match(await alice.evaluate(() => document.querySelector('.rec-preview .voice-time').textContent), /^0:0[1-9]$/, 'preview shows the length before playing');
 await alice.click('.rec-preview .rec-play');
 await alice.waitForFunction(() => document.querySelector('.rec-play')?.getAttribute('aria-label') === 'Pause', null, { timeout: 5000 });
 step('slide left locks; stop gives a preview that plays');
+// The preview shows the recording's length, not 0:00, before and after playing it through.
+{
+  await alice.waitForFunction(() => document.querySelector('.rec-play')?.getAttribute('aria-label') === 'Play recording', null, { timeout: 10000 });
+  assert.match(await alice.evaluate(() => document.querySelector('.rec-preview .voice-time').textContent), /^0:0[1-9]$/, 'length shown again after it ends');
+}
+// A voice message can't be text-selected by a long press.
+assert.equal(await alice.evaluate(() => getComputedStyle(document.querySelector('.msg.me .voice-wrap')).userSelect), 'none');
 await alice.click('.rec-cancel');
 await alice.waitForSelector('.rec-bar', { state: 'detached' });
 assert.equal(await voiceCount(alice), before);
