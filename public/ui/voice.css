@@ -3,9 +3,43 @@
 .icon-btn.mic, .icon-btn.rec-send { background: var(--accent); color: var(--accent-ink); box-shadow: var(--glow-accent, var(--glow)); }
 .icon-btn.mic:hover, .icon-btn.rec-send:hover { background: var(--accent); color: var(--accent-ink); }
 
-/* While recording, the bar takes the composer's row; the text box and buttons stay in place underneath, hidden. */
+/* The mic is held, so a long press must not select text, open a menu, zoom or scroll. */
+.icon-btn.mic, .composer.recording, .rec-bar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.icon-btn.mic { touch-action: none; }
+
+/* While recording, the bar takes the composer's row; the text box and buttons stay in place underneath, hidden.
+   Holding: the mic stays under the finger (a little bigger) and the bar shows the time and the slide hint.
+   Locked: Delete, Stop and Send. Preview: Delete, the player and Send. */
 .composer.recording > :not(.rec-bar) { visibility: hidden; }
+.composer[data-rec="hold"] > .icon-btn.mic { visibility: visible; transform: scale(1.3); transition: transform 0.15s; }
 .rec-bar { position: absolute; inset: 0.55rem 0.6rem calc(0.55rem + var(--safe-b, 0px)); display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.composer[data-rec="hold"] .rec-bar { right: 3.9rem; }
+.composer[data-rec="hold"] :is(.rec-cancel, .rec-stop, .rec-send) { display: none; }
+.composer[data-rec="hold"] .rec-dot { margin-left: 0.6rem; }
+.composer[data-rec="hold"] .rec-live { display: none; }
+.composer[data-rec="hold"] .rec-hint { margin-left: auto; margin-right: 0.4rem; }
+.rec-stop { color: var(--danger); }
+.composer:not([data-rec="hold"]) :is(.rec-hint, .rec-up) { display: none; }
+/* Slide-to-lock hint: semi-transparent, arrows running left, follows the finger and fades as the lock nears. */
+.rec-hint { flex: none; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text); opacity: 0.55; white-space: nowrap;
+  transform: translateX(calc(-1 * var(--drag, 0px))); animation: rec-nudge 1.6s ease-in-out infinite; }
+.rec-arrows { display: inline-flex; letter-spacing: -0.15em; font-size: 1.05rem; color: var(--accent); }
+.rec-arrows i { font-style: normal; animation: rec-arrow 1.2s ease-in-out infinite; }
+.rec-arrows i:nth-child(2) { animation-delay: 0.15s; }
+.rec-arrows i:nth-child(1) { animation-delay: 0.3s; }
+.rec-hint svg { color: var(--accent); }
+/* Slide-up-to-cancel tab above the held mic. */
+.rec-up { position: absolute; right: -3.4rem; bottom: calc(100% + 1.1rem); display: grid; justify-items: center; gap: 0.1rem; padding: 0.35rem 0.5rem 0.4rem; border-radius: 1rem;
+  background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-size: 0.68rem; color: var(--text); opacity: 0.75; animation: rec-float 1.6s ease-in-out infinite; pointer-events: none; }
+.rec-up-arrow { color: var(--danger); font-size: 1rem; line-height: 0.6; }
+.composer[data-rec="hold"] .rec-bar { overflow: visible; }
+.composer[data-rec="hold"] > .icon-btn.mic { animation: rec-pulse 1.4s ease-in-out infinite; }
+@keyframes rec-arrow { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes rec-nudge { 0%, 100% { translate: 0 0; } 50% { translate: -0.35rem 0; } }
+@keyframes rec-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -0.3rem; } }
+@keyframes rec-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 70% { box-shadow: 0 0 0 0.7rem transparent; } }
+.rec-preview { flex: 1 1 auto; min-width: 0; }
 .rec-cancel { color: var(--danger); }
 .rec-dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--danger); flex: none; animation: rec-blink 1.2s ease-in-out infinite; }
 .rec-time { font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-size: 0.95rem; min-width: 2.6rem; }
