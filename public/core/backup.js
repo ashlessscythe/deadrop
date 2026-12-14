@@ -81,6 +81,7 @@ function pickContact(v) {
     ttl: TTLS.includes(v.ttl ?? 0) ? (v.ttl ?? 0) : bad('a contact is damaged'),
     createdAt: time(v.createdAt, 'a contact'),
     last: pickLast(v.last),
+    ...(Number.isSafeInteger(v.pin) && v.pin > 0 ? { pin: v.pin } : {}),
   };
 }
 

@@ -339,6 +339,11 @@ export function decoyOps({ name = '', settings = {}, relay, now = Date.now(), ra
     const id = newId();
     ops.push({ store: 'contacts', key: id, value: { id, ik: leaguers[i], name: n, alias: '', verified: false, ttl: 0, unread: 0, last: null, createdAt: group.createdAt + Math.round(rand() * DAY), via: gid, ...fakeSession() } });
   });
+  // Many people pin someone close: about half the decoys have Mom pinned, from weeks ago.
+  if (rand() < 0.5) {
+    const o = ops.find((x) => x.store === 'contacts' && x.key === contacts[0].id);
+    if (o) o.value = { ...o.value, pin: Math.round(from + rand() * 14 * DAY) };
+  }
   // The "Unlock faster" card was dealt with long ago, as on most real phones; in the decoy it could only fail.
   return [...ops, { store: 'kv', key: STATE_KEY, value: state }, { store: 'kv', key: 'quick-unlock-asked', value: { at: from } }];
 }

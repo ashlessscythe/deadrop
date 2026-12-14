@@ -25,6 +25,8 @@ import { native, relayOrigin } from './core/platform.js';
 import { messageIndex, addMessage, searchMessages, searchNotes, searchChats } from './core/search.js';
 import { searchBar, searchButton, searchRows } from './ui/search.js';
 import { versionLabel } from './core/version.js';
+import { listOrder } from './core/pins.js';
+import * as pinsUi from './ui/pins.js';
 
 onProChange(() => refreshLook());
 
@@ -227,6 +229,7 @@ function showMain() {
   const shell = h('div', { class: 'shell' }, h('aside', { class: 'pane list' }, listBar, list, versionFoot()), chat);
   ui.search = null;
   ui.els = { shell, list, dot, chat, listBar, barKids: [...listBar.childNodes] };
+  pinsUi.watchHolds(list, (cid) => pinsUi.chatMenu(M, cid, { details: chatDetails }));
   root.replaceChildren(shell);
   N = new Notes(M.store, notesChanged);
   N.me = M.me;
@@ -348,7 +351,7 @@ function renderList() {
 
 function drawList() {
   if (ui.search) return drawSearch();
-  const contacts = [...M.contacts.values(), ...M.groups.values()].sort((a, b) => (b.last?.ts || b.createdAt) - (a.last?.ts || a.createdAt));
+  const contacts = listOrder([...M.contacts.values(), ...M.groups.values()]);
   const notesRow = N ? notesUi.notesRow(N, !!ui.notes && !N.get(ui.notes)?.chat, () => openNotesTop()) : null;
   if (!contacts.length) {
     ui.els.list.replaceChildren(notesRow || '', h('li', { class: 'empty' },
@@ -366,7 +369,7 @@ function drawList() {
     if (reconnect) preview = M.devices.length > 1 ? (c.md === 1 ? 'Connecting…' : 'On your other device') : 'Reconnect needed';
     const count = c.gid ? `${c.members.length} ${c.members.length === 1 ? 'member' : 'members'}` : '';
     return h('li', {},
-      h('button', { class: 'contact' + (c.gid ? ' group-row' : '') + (c.id === ui.chat ? ' current' : ''), type: 'button', onclick: () => openChat(c.id) },
+      h('button', { class: 'contact' + (c.gid ? ' group-row' : '') + (c.id === ui.chat ? ' current' : '') + (c.pin ? ' pinned' : ''), type: 'button', 'data-cid': c.id, onclick: () => openChat(c.id) },
         c.gid ? groupAvatar(c) : avatar(c),
         h('span', { class: 'contact-main' },
           h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, displayName(c)),
@@ -374,7 +377,7 @@ function drawList() {
             c.verified && h('span', { class: 'verified', title: 'Verified' }, icon('shield', 15))),
           h('span', { class: 'contact-preview clip' + (reconnect ? ' reconnect' : '') }, preview)),
         h('span', { class: 'contact-side' },
-          h('span', { class: 'contact-time' }, c.last ? listTime(c.last.ts) : ''),
+          h('span', { class: 'contact-time' }, c.pin ? h('span', { class: 'pin-mark', title: 'Pinned', 'aria-label': 'Pinned' }, icon('pin', 13)) : null, c.last ? listTime(c.last.ts) : ''),
           c.unread ? h('span', { class: 'badge', 'aria-label': `${c.unread} unread` }, String(c.unread > 99 ? '99+' : c.unread)) : null)));
   }));
 }
@@ -1241,6 +1244,12 @@ async function startScan(video, onText) {
 
 // ---------- contact details ----------
 
+/** Contact or group details, whichever the chat is. */
+function chatDetails(cid) {
+  if (M.conversation(cid)?.gid) showGroup(M, cid, { onContact: showContact });
+  else showContact(cid);
+}
+
 function showContact(cid) {
   const c = M.contacts.get(cid);
   if (!c) return;
@@ -1255,6 +1264,7 @@ function showContact(cid) {
   const s = sheet(displayName(c), [
     h('div', { class: 'profile' }, avatar(c, 'big'), c.name && c.alias ? h('p', { class: 'muted small' }, `They call themselves “${c.name}”.`) : null),
     h('label', { class: 'field' }, h('span', {}, 'Your name for them'), alias),
+    pinsUi.pinSwitch(M, cid),
     h('section', { class: 'group' },
       h('h3', {}, 'Safety number'),
       h('div', { class: 'safety', 'aria-label': 'Safety number' }, M.safetyNumber(cid).map((g) => h('span', {}, g))),

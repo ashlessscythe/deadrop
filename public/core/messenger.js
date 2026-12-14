@@ -431,6 +431,10 @@ export class Messenger extends EventTarget {
       }
     } else if (p?.t === 'sent') await this.#applySent(p);
     else if (p?.t === 'seen') await this.#applySeen(p);
+    else if (p?.t === 'pin' && Number.isSafeInteger(p.pin) && p.pin >= 0) {
+      const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
+      if (conv && (conv.pin || 0) !== p.pin) await this.#applyPin(conv, p.pin);
+    }
     else if (p?.t === 'contact') await this.#applyContact(p);
     else if (p?.t === 'group') await this.#applyGroup(p);
     else if (p?.t === 'blob-got' && device.did) await this.#blobGot(p.id, device.did);
@@ -1425,6 +1429,30 @@ export class Messenger extends EventTarget {
       await this.#store.put('contacts', cid, contact);
       this.#emit('contacts', {});
     });
+  }
+
+  /**
+   * Pin a chat to the top of the list, or unpin it (`on` false). `pin` is when it was pinned, so the
+   * newest pin sits on top. It stays on this device's records and goes to our other devices end-to-end
+   * encrypted; contacts and the relay never see it (docs/SYNC.md, O9).
+   */
+  setPinned(cid, on) {
+    return this.#locked(async () => {
+      const conv = this.#need(cid);
+      const pin = on ? Date.now() : 0;
+      if (!!conv.pin === !!on) return;
+      await this.#applyPin(conv, pin);
+      const out = { t: 'pin', pin };
+      if (conv.gid) out.g = conv.gid; else out.c = b64u(conv.ik);
+      await this.#syncOut(out);
+    });
+  }
+
+  /** Save a pin (a time) or an unpin (0) on a chat. Caller holds the lock. */
+  async #applyPin(conv, pin) {
+    if (pin) conv.pin = pin; else delete conv.pin;
+    await this.#store.tx([this.#saveOp(conv)]);
+    this.#emit('contacts', {});
   }
 
   deleteContact(cid) {

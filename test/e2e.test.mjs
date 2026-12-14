@@ -248,7 +248,9 @@ const leaked = await alice.page.evaluate(async () => {
     const tx = db.transaction(name).objectStore(name);
     const [keys, vals] = await Promise.all([tx.getAllKeys(), tx.getAll()].map((q) => new Promise((r) => { q.onsuccess = () => r(q.result); })));
     for (const v of vals) text += v instanceof Uint8Array ? new TextDecoder('latin1').decode(v) : JSON.stringify(v);
-    text += keys.join(' ');
+    // Record names are store prefixes plus random 22-character ids, which now and then spell "Bob" by chance
+    // (about 1 run in 100): leave the ids out and check the rest of each name.
+    text += keys.map((k) => String(k).replace(/[A-Za-z0-9_-]{22}/g, '#')).join(' ');
   }
   db.close();
   return ['hello Alice', 'Bob', 'edited'].filter((needle) => text.includes(needle));

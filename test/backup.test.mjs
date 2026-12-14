@@ -222,4 +222,13 @@ await test('restore writes a new mailbox, session-less contacts and nothing from
   assert.deepEqual(get(late, 'kv', 'expiries'), []);
 });
 
+await test('a pinned chat stays pinned through a backup; a damaged pin is dropped', () => {
+  const src = unpack(pack(contents));
+  src.contacts[0].pin = 1700000050000;
+  src.contacts[1].pin = 'soon';
+  const out = B.backupContents(src, src.exportedAt);
+  assert.equal(out.contacts[0].pin, 1700000050000);
+  assert.ok(!('pin' in out.contacts[1]));
+});
+
 console.log(`\n${n} backup tests passed`);

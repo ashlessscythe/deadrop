@@ -4,6 +4,7 @@
 import { TTL_CHOICES, ttlLabel } from '../core/messenger.js';
 import { canPost, MAX_MEMBERS } from '../core/groups.js';
 import { h, icon, toast, sheet, confirmDialog, displayName, avatar } from './dom.js';
+import { pinSwitch } from './pins.js';
 
 // This workstream's styles live in their own file. If index.html already links it, this does nothing.
 if (!document.querySelector('link[href$="ui/groups.css"]')) {
@@ -141,6 +142,7 @@ export function showGroup(M, cid, { onContact }) {
       h('div', { class: 'profile' }, groupAvatar(group, 'big'), h('p', { class: 'group-title' }, group.name), h('p', { class: 'muted small' }, groupStatus(M, group))),
       open ? null : h('p', { class: 'lockbar' }, closedReason(group)),
       isAdmin && open ? h('label', { class: 'field' }, h('span', {}, 'Group name'), name) : null,
+      pinSwitch(M, cid),
       h('section', { class: 'group' },
         h('h3', {}, `Members (${members.length})`),
         h('ul', { class: 'member-list', role: 'list' }, members.map(row)),

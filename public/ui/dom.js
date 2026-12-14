@@ -134,6 +134,7 @@ export const ICONS = {
   archive: 'M4 5h16v4H4zM5 9v10h14V9M10 13h4',
   devices: 'M3 5h12v9H3zM1 17h14M17 8h5v12h-5zM19 17.5h1',
   chevron: 'M9 5l7 7-7 7',
+  pin: 'M9 3.5h6M10 3.5v6l-3.5 4h11L14 9.5v-6M12 13.5V21',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6',
   play: 'M8 5.5v13l10.5-6.5z',
   pause: 'M8.5 5.5v13M15.5 5.5v13',

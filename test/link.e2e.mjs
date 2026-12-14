@@ -179,6 +179,19 @@ await d.fill('.composer textarea', 'hello alices'); await d.click('.icon-btn.sen
 await a.waitForSelector('.msg:has-text("hello alices")', { timeout: 30000 });
 step('a contact paired on the new device reaches the first device too');
 
+// Pinning a chat on one device pins it on the other (docs/SYNC.md, O9), and unpinning comes back.
+for (const p of [a, b]) await p.click('.pane.chat > .bar .icon-btn[aria-label^="Back"]', { timeout: 3000 }).catch(() => {});
+await a.click('.contacts .contact:has-text("Carol")', { button: 'right' });
+await a.click('dialog.sheet[data-kind=chat-menu] .action:has-text("Pin to top")');
+await a.waitForSelector('.contacts .contact.pinned:has-text("Carol")');
+assert.match(await a.locator('.contacts .contact[data-cid]').first().innerText(), /Carol/, 'the pinned chat is first');
+await b.waitForSelector('.contacts .contact.pinned:has-text("Carol")', { timeout: 30000 });
+assert.match(await b.locator('.contacts .contact[data-cid]').first().innerText(), /Carol/);
+await b.click('.contacts .contact:has-text("Carol")', { button: 'right' });
+await b.click('dialog.sheet[data-kind=chat-menu] .action:has-text("Unpin")');
+await a.waitForSelector('.contacts .contact.pinned', { state: 'detached', timeout: 30000 });
+step('a pin and an unpin reach the other device');
+
 // Removing the new device: it erases itself, and contacts keep reaching the first device.
 await a.click('.bar .icon-btn[aria-label="Settings"]').catch(async () => {
   await a.click('.pane.chat > .bar .icon-btn[aria-label^="Back"]'); await a.click('.bar .icon-btn[aria-label="Settings"]');
