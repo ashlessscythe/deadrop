@@ -109,77 +109,181 @@ export async function record({ onLevel } = {}) {
 }
 
 /**
- * The mic button for the composer. `target()` returns { cid, links } for where the recording goes, or null
- * when it cannot be sent there. While recording, the form shows a bar with Cancel, the time and Send.
+ * The mic button for the composer. `target()` returns { cid, links, onSent } for where the recording goes, or
+ * null when it cannot be sent there.
+ *
+ * Touch (WhatsApp-style): hold to record, release to send. While holding, slide left to lock the recording
+ * so the finger can come off, or slide up to throw it away. A locked recording has Delete, Stop and Send;
+ * Stop shows a preview to play back before sending or deleting it. A mouse click or the keyboard starts a
+ * locked recording straight away, since there is nothing to hold.
  */
+const LOCK_PX = 70, CANCEL_PX = 70, TAP_MS = 350;
+
 export function micButton(M, target) {
-  let session = null;
+  let lastPointer = '';
+  let s = null;   // { mode: 'hold'|'locked'|'preview', bar, form, rec, startX, startY, pointerId, down, clip, audio, url }
   const btn = h('button', {
-    class: 'icon-btn mic', type: 'button', 'aria-label': 'Record a voice message', title: 'Record a voice message',
-    onpointerdown: (e) => e.preventDefault(),
-    onclick: () => start(),
+    class: 'icon-btn mic', type: 'button', 'aria-label': 'Record a voice message (hold to record, release to send)', title: 'Hold to record',
+    oncontextmenu: (e) => e.preventDefault(),   // no long-press menu or text selection
+    onpointerdown: (e) => {
+      e.preventDefault();   // keeps the keyboard up and stops the long-press magnifier
+      lastPointer = e.pointerType;
+      if (e.button !== 0 || s || btn.disabled) return;
+      if (e.pointerType === 'mouse') return;   // a click starts a locked recording (below)
+      start('hold', e);
+    },
+    onclick: (e) => {
+      // Mouse clicks and Enter/Space (detail 0): nothing to hold, so record locked. A touch's own click is ignored:
+      // the hold already did the work (and some browsers report it without a pointer type).
+      const keyboard = e.detail === 0;
+      if (s || btn.disabled || (!keyboard && lastPointer !== 'mouse')) return;
+      start('locked');
+    },
   }, icon('mic'));
   btn.hidden = !canRecord();
 
-  async function start() {
-    if (session || btn.disabled) return;
+  const els = {};
+  function bar() {
+    els.time = h('span', { class: 'rec-time', role: 'timer', 'aria-live': 'off' }, '0:00');
+    els.live = h('span', { class: 'rec-live', 'aria-hidden': 'true' });
+    els.status = h('span', { class: 'rec-status', role: 'status' }, 'Recording');
+    // Hints while holding: "slide to lock" with arrows running left, and a small "cancel" tab above the mic.
+    els.hint = h('span', { class: 'rec-hint', 'aria-hidden': 'true' },
+      h('span', { class: 'rec-arrows' }, h('i', {}, '‹'), h('i', {}, '‹'), h('i', {}, '‹')), h('span', {}, 'Slide to lock'), icon('lock', 14));
+    els.lock = h('span', { class: 'rec-up', 'aria-hidden': 'true' }, h('span', { class: 'rec-up-arrow' }, '⌃'), h('span', {}, 'Cancel'));
+    els.del = h('button', { class: 'icon-btn rec-cancel', type: 'button', 'aria-label': 'Delete recording', title: 'Delete', onpointerdown: (e) => e.preventDefault(), onclick: () => finish('cancel') }, icon('trash'));
+    els.stop = h('button', { class: 'icon-btn rec-stop', type: 'button', 'aria-label': 'Stop and listen', title: 'Stop and listen', onpointerdown: (e) => e.preventDefault(), onclick: () => finish('preview') }, icon('stop'));
+    els.send = h('button', { class: 'icon-btn rec-send', type: 'button', 'aria-label': 'Send voice message', title: 'Send', onpointerdown: (e) => e.preventDefault(), onclick: () => finish('send') }, icon('send'));
+    return h('div', { class: 'rec-bar' }, els.del, h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), els.time, els.live, els.hint, els.lock, els.status, els.stop, els.send);
+  }
+  const setMode = (mode) => {
+    s.mode = mode;
+    s.form.dataset.rec = mode;
+    if (mode === 'locked') { els.status.textContent = 'Recording, locked'; haptic('light'); els.send.focus(); }
+  };
+
+  async function start(mode, e) {
     const form = btn.closest('form');
     if (!form || !target()) return;
-    const time = h('span', { class: 'rec-time', role: 'timer', 'aria-live': 'off' }, '0:00');
-    const live = h('span', { class: 'rec-live', 'aria-hidden': 'true' });
-    const status = h('span', { class: 'rec-status', role: 'status' }, 'Recording');
-    const cancelBtn = h('button', { class: 'icon-btn rec-cancel', type: 'button', 'aria-label': 'Cancel recording', title: 'Cancel', onpointerdown: (e) => e.preventDefault(), onclick: () => end(false) }, icon('trash'));
-    const sendBtn = h('button', { class: 'icon-btn rec-send', type: 'button', 'aria-label': 'Send voice message', title: 'Send', onpointerdown: (e) => e.preventDefault(), onclick: () => end(true) }, icon('send'));
-    const bar = h('div', { class: 'rec-bar' }, cancelBtn, h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), time, live, status, sendBtn);
-    session = { bar, form, rec: null };
+    s = { form, bar: bar(), rec: null, down: performance.now() };
+    if (e) { s.startX = e.clientX; s.startY = e.clientY; s.pointerId = e.pointerId; watch(true); }
     form.classList.add('recording');
-    form.append(bar);
+    form.append(s.bar);
+    setMode(mode);
+    const me = s;
     let rec;
     try {
       rec = await record({
         onLevel: (level, ms) => {
-          time.textContent = voiceLabel(ms);
-          live.append(h('i', { class: 'rec-lvl' }));
-          live.lastChild.style.height = `${Math.round(12 + level * 88)}%`;
-          while (live.childElementCount > 40) live.firstChild.remove();
-          if (ms >= MAX_VOICE_MS) end(true);
+          els.time.textContent = voiceLabel(ms);
+          const b = h('i', { class: 'rec-lvl' });
+          b.style.height = `${Math.round(12 + level * 88)}%`;
+          els.live.append(b);
+          while (els.live.childElementCount > 40) els.live.firstChild.remove();
+          if (ms >= MAX_VOICE_MS) finish(s?.mode === 'locked' ? 'preview' : 'send');
         },
       });
-    } catch (ex) { teardown(); toast(ex.message, 6000); return; }
-    if (!session) { rec.cancel(); return; }   // cancelled while the permission prompt was up
-    session.rec = rec;
+    } catch (ex) { if (s === me) teardown(); toast(ex.message, 6000); return; }
+    if (s !== me) { rec.cancel(); return; }   // let go (or cancelled) while the mic was starting, e.g. at the permission prompt
+    s.rec = rec;
     haptic('medium');
-    sendBtn.focus();
+  }
+
+  // While holding: follow the finger anywhere on screen.
+  const move = (e) => {
+    if (!s || s.mode !== 'hold' || e.pointerId !== s.pointerId) return;
+    const dx = s.startX - e.clientX, dy = s.startY - e.clientY;
+    s.bar.style.setProperty('--drag', `${Math.max(0, Math.min(dx, LOCK_PX))}px`);
+    if (dx >= LOCK_PX) { watch(false); setMode('locked'); }
+    else if (dy >= CANCEL_PX) finish('cancel');
+  };
+  const up = (e) => {
+    if (!s || s.mode !== 'hold' || e.pointerId !== s.pointerId) return;
+    watch(false);
+    if (e.type === 'pointercancel') return finish('cancel');
+    if (performance.now() - s.down < TAP_MS || !s.rec) { finish('cancel'); toast('Hold the mic to record, and let go to send.'); return; }
+    finish('send');
+  };
+  function watch(on) {
+    const f = on ? addEventListener : removeEventListener;
+    f('pointermove', move, true); f('pointerup', up, true); f('pointercancel', up, true);
   }
 
   function teardown() {
-    session?.bar.remove();
-    session?.form.classList.remove('recording');
-    session = null;
+    watch(false);
+    if (s?.audio) { s.audio.pause(); URL.revokeObjectURL(s.url); }
+    s?.bar.remove();
+    if (s) { s.form.classList.remove('recording'); delete s.form.dataset.rec; }
+    s = null;
   }
 
-  async function end(send) {
-    const s = session;
-    if (!s || s.ending) return;
-    s.ending = true;
-    if (!s.rec) { teardown(); return; }
-    if (!send) { await s.rec.cancel(); teardown(); return; }
-    s.bar.classList.add('busy');
-    s.bar.querySelector('.rec-status').textContent = 'Sending…';
+  async function finish(how) {
+    const cur = s;
+    if (!cur || cur.ending) return;
+    if (how === 'cancel') { cur.ending = true; await cur.rec?.cancel(); if (s === cur) teardown(); return; }
+    if (cur.mode === 'preview') return how === 'send' ? sendClip(cur, cur.clip) : undefined;
+    if (!cur.rec) { cur.ending = true; teardown(); return; }   // the mic never started
+    cur.ending = true;
+    let clip;
+    try { clip = await cur.rec.stop(); } catch (ex) { teardown(); toast(ex.message, 6000); return; }
+    if (s !== cur) return;
+    if (!clip) { teardown(); toast('Too short to send.'); return; }
+    if (how === 'send') return sendClip(cur, clip);
+    preview(cur, clip);
+  }
+
+  /** After a locked recording is stopped: play it back, then send or delete it. */
+  function preview(cur, clip) {
+    cur.ending = false;
+    cur.clip = clip;
+    cur.url = URL.createObjectURL(new Blob([clip.bytes], { type: clip.type }));
+    cur.audio = new Audio(cur.url);
+    const play = h('button', { class: 'voice-play rec-play', type: 'button', 'aria-label': 'Play recording', onpointerdown: (e) => e.preventDefault() }, icon('play', 18));
+    const bars = Array.from(clip.voice.w, (v) => { const b = h('i', {}); b.style.height = `${Math.round(14 + (v / 255) * 86)}%`; return b; });
+    const wave = h('div', { class: 'voice-wave', 'aria-hidden': 'true' }, bars);
+    const time = h('span', { class: 'voice-time' }, voiceLabel(clip.voice.ms));
+    const paint = () => {
+      const a = cur.audio, total = Number.isFinite(a.duration) && a.duration ? a.duration : clip.voice.ms / 1000;
+      const on = !a.paused && !a.ended;
+      play.replaceChildren(icon(on ? 'pause' : 'play', 18));
+      play.setAttribute('aria-label', on ? 'Pause' : 'Play recording');
+      const upto = Math.round((a.currentTime / total) * bars.length);
+      bars.forEach((b, i) => b.classList.toggle('on', i < upto));
+      time.textContent = voiceLabel(on || a.currentTime > 0 ? a.currentTime * 1000 : clip.voice.ms);
+    };
+    for (const ev of ['play', 'pause', 'timeupdate']) cur.audio.addEventListener(ev, paint);
+    cur.audio.addEventListener('ended', () => { cur.audio.currentTime = 0; paint(); });
+    cur.audio.addEventListener('error', () => toast('This recording cannot be played back here, but it can still be sent.', 5000));
+    play.addEventListener('click', () => { if (cur.audio.paused) { stopVoice(); cur.audio.play().catch(() => {}); } else cur.audio.pause(); });
+    wave.addEventListener('click', (e) => {
+      if (!Number.isFinite(cur.audio.duration)) return;
+      const r = wave.getBoundingClientRect();
+      cur.audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * cur.audio.duration;
+      paint();
+    });
+    els.status.textContent = 'Recording ready to send';
+    cur.bar.replaceChildren(els.del, h('div', { class: 'voice rec-preview' }, play, wave, time), els.status, els.send);
+    setMode('preview');
+    els.send.focus();
+  }
+
+  async function sendClip(cur, clip) {
+    cur.ending = true;
+    cur.audio?.pause();
+    cur.bar.classList.add('busy');
+    els.status.textContent = 'Sending…';
     try {
-      const clip = await s.rec.stop();
-      if (!clip) { teardown(); toast('Too short to send. Tap the mic, speak, then tap send.'); return; }
       const where = target();
       if (!where) throw new Error('This chat cannot receive messages right now.');
       haptic('light');
-      await M.sendFile(where.cid, clip, { ...where.links, onProgress: (done, total) => { if (s.bar.isConnected) s.bar.querySelector('.rec-status').textContent = `Sending… ${Math.round((done / total) * 100)}%`; } });
+      await M.sendFile(where.cid, clip, { ...where.links, onProgress: (done, total) => { if (cur.bar.isConnected) els.status.textContent = `Sending… ${Math.round((done / total) * 100)}%`; } });
       where.onSent?.(where.links);
     } catch (ex) { toast(ex.message || 'The voice message could not be sent.', 6000); }
-    teardown();
+    if (s === cur) teardown();
   }
 
   /** Stop a recording without sending it (the chat closed, the app locked). */
-  btn.cancelRecording = () => { if (session) end(false); };
+  btn.cancelRecording = () => { if (s) finish('cancel'); };
   return btn;
 }
 

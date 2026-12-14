@@ -45,7 +45,7 @@ step('mic and send swap with the text box');
 
 // --- cancel throws the recording away ---
 await alice.click('.composer .icon-btn.mic');
-await alice.waitForSelector('.rec-bar .rec-lvl');
+await alice.waitForSelector('.rec-bar .rec-lvl', { state: 'attached' });
 await alice.click('.rec-cancel');
 await alice.waitForSelector('.rec-bar', { state: 'detached' });
 assert.equal(await alice.locator('.composer.recording').count(), 0);
@@ -53,7 +53,7 @@ step('a cancelled recording is not sent');
 
 // --- record, send, and play on the other side ---
 await alice.click('.composer .icon-btn.mic');
-await alice.waitForSelector('.rec-bar .rec-lvl');
+await alice.waitForSelector('.rec-bar .rec-lvl', { state: 'attached' });
 await alice.waitForFunction(() => document.querySelector('.rec-time')?.textContent === '0:02', null, { timeout: 8000 });
 await alice.click('.rec-send');
 await alice.waitForSelector('.rec-bar', { state: 'detached', timeout: 15000 });
@@ -90,6 +90,80 @@ const raw = await bob.evaluate(async () => {
 });
 assert.ok(raw >= 1, 'kept encrypted on the device like any file');
 step('stored as an encrypted file');
+
+// --- touch: hold to record, release to send; slide left to lock; stop for a preview ---
+// Touch pointers are synthesised: the mic follows the finger on the window, so moves and the release go there.
+const touch = (p, type, dx = 0, dy = 0) => p.evaluate(([type, dx, dy]) => {
+  const b = document.querySelector('.composer .icon-btn.mic').getBoundingClientRect();
+  const x = b.left + b.width / 2 - dx, y = b.top + b.height / 2 - dy;
+  const init = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y };
+  const target = type === 'pointerdown' ? document.querySelector('.composer .icon-btn.mic') : document.body;
+  target.dispatchEvent(new PointerEvent(type, init));
+}, [type, dx, dy]);
+const voiceCount = (p) => p.locator('.msg.me .voice').count();
+
+// A quick tap only explains what to do.
+let before = await voiceCount(alice);
+await touch(alice, 'pointerdown');
+await touch(alice, 'pointerup');
+await alice.waitForSelector('.toast:has-text("Hold the mic")');
+await alice.waitForSelector('.rec-bar', { state: 'detached' });
+step('a quick tap shows how to record');
+
+// Hold, then let go: sent.
+await touch(alice, 'pointerdown');
+await alice.waitForSelector('.composer[data-rec="hold"] .rec-hint');
+await alice.waitForFunction(() => document.querySelector('.rec-time')?.textContent === '0:02', null, { timeout: 8000 });
+assert.ok(await alice.locator('.composer .icon-btn.mic').isVisible(), 'the mic stays under the finger while holding');
+await touch(alice, 'pointerup');
+await alice.waitForSelector('.rec-bar', { state: 'detached', timeout: 15000 });
+await alice.waitForFunction((n) => document.querySelectorAll('.msg.me .voice').length === n + 1, before);
+step('hold to record, release to send');
+
+// Hold, slide up: thrown away.
+before = await voiceCount(alice);
+await touch(alice, 'pointerdown');
+await alice.waitForSelector('.rec-bar .rec-lvl', { state: 'attached' });
+await touch(alice, 'pointermove', 0, 90);
+await alice.waitForSelector('.rec-bar', { state: 'detached' });
+await alice.waitForTimeout(500);
+assert.equal(await voiceCount(alice), before);
+step('slide up cancels');
+
+// Hold, slide left: locked, so letting go keeps recording. Stop shows a preview; Delete throws it away.
+await touch(alice, 'pointerdown');
+await alice.waitForSelector('.rec-bar .rec-lvl', { state: 'attached' });
+await touch(alice, 'pointermove', 40, 0);
+assert.equal(await alice.getAttribute('.composer', 'data-rec'), 'hold');
+await touch(alice, 'pointermove', 90, 0);
+await alice.waitForSelector('.composer[data-rec="locked"]');
+await touch(alice, 'pointerup', 90, 0);
+await alice.waitForTimeout(1500);
+assert.equal(await alice.getAttribute('.composer', 'data-rec'), 'locked', 'still recording after letting go');
+await alice.click('.rec-stop');
+await alice.waitForSelector('.composer[data-rec="preview"] .rec-preview .voice-wave i');
+await alice.click('.rec-preview .rec-play');
+await alice.waitForFunction(() => document.querySelector('.rec-play')?.getAttribute('aria-label') === 'Pause', null, { timeout: 5000 });
+step('slide left locks; stop gives a preview that plays');
+await alice.click('.rec-cancel');
+await alice.waitForSelector('.rec-bar', { state: 'detached' });
+assert.equal(await voiceCount(alice), before);
+step('delete from the preview sends nothing');
+
+// Locked again, then send from the preview.
+await touch(alice, 'pointerdown');
+await alice.waitForSelector('.rec-bar .rec-lvl', { state: 'attached' });
+await touch(alice, 'pointermove', 90, 0);
+await alice.waitForSelector('.composer[data-rec="locked"]');
+await touch(alice, 'pointerup', 90, 0);
+await alice.waitForFunction(() => document.querySelector('.rec-time')?.textContent === '0:02', null, { timeout: 8000 });
+await alice.click('.rec-stop');
+await alice.waitForSelector('.composer[data-rec="preview"]');
+await alice.click('.rec-send');
+await alice.waitForSelector('.rec-bar', { state: 'detached', timeout: 15000 });
+await alice.waitForFunction((n) => document.querySelectorAll('.msg.me .voice').length === n + 1, before);
+await bob.waitForFunction((n) => document.querySelectorAll('.msg.them .voice').length >= 3, null, { timeout: 15000 });
+step('send from the preview');
 
 // --- a denied microphone gives a readable message, and nothing is stuck ---
 await alice.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); });
