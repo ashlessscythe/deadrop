@@ -812,3 +812,5 @@ dialog[data-kind="settings"] .sheet-body { padding: 0; display: block; }
   .set-page > .group:first-of-type { border-top: 1px solid var(--line); padding-top: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { .set-page { animation: none; } }
+/* Touch screens: a long press on a message opens its actions (ui/gestures.js) and never selects text; "Copy text" is in those actions. */
+@media (pointer: coarse) { .messages .msg, .messages .msg * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
