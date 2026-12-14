@@ -235,6 +235,34 @@ await alice.keyboard.press('Escape');
 await alice.waitForSelector('dialog.sheet', { state: 'detached' });
 step('info shows when it was sent and delivered');
 
+// Read receipts work both ways: with them off, Alice no longer sees when Bob read hers.
+await alice.waitForSelector('.msg.me:has-text("hold me") .ticks.read');
+await menu(alice, 'hold me', 'Info');
+assert.match(await alice.locator('dialog.sheet .info').innerText(), /Read\s*\n?\s*\w+ \d|Read[\s\S]*\d{1,2}:\d\d/);
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+await alice.click('.pane.chat .bar .icon-btn >> nth=0').catch(() => {});
+await alice.click('.bar .icon-btn[aria-label="Settings"]');
+await alice.click('[data-set=security]');
+await alice.locator('dialog.sheet label.toggle:has-text("Send read receipts") input').uncheck();
+await alice.click('dialog.sheet .icon-btn[aria-label="Close"]');
+await alice.click('.contact:has-text("Bob")');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+await alice.waitForSelector('.msg.me:has-text("hold me") .ticks.delivered');
+assert.equal(await alice.locator('.msg.me .ticks.read').count(), 0, 'no read ticks while our own receipts are off');
+await menu(alice, 'hold me', 'Info');
+await alice.waitForSelector('dialog.sheet .info >> text="Hidden, because you turned off read receipts"');
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+await alice.click('.pane.chat .bar .icon-btn >> nth=0').catch(() => {});
+await alice.click('.bar .icon-btn[aria-label="Settings"]');
+await alice.click('[data-set=security]');
+await alice.locator('dialog.sheet label.toggle:has-text("Send read receipts") input').check();
+await alice.click('dialog.sheet .icon-btn[aria-label="Close"]');
+await alice.click('.contact:has-text("Bob")');
+await alice.waitForSelector('.msg.me:has-text("hold me") .ticks.read');
+step('read receipts off hides when others read ours');
+
 const noteKeys = (p) => p.evaluate(async () => {
   const db = await new Promise((r) => { const q = indexedDB.open('deadrop'); q.onsuccess = () => r(q.result); });
   const keys = await new Promise((r) => { const q = db.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => r(q.result); });
