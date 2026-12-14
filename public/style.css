@@ -834,3 +834,6 @@ dialog[data-kind="settings"] .sheet-body { padding: 0; display: block; }
   body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body :is(input, textarea, [contenteditable="true"]), body :is(input, textarea, [contenteditable="true"]) * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 }
+/* "Select text" sheet: the one place outside inputs where message text can be selected (on touch too). */
+.select-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow-y: auto; padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 0.6rem; line-height: 1.45; }
+.select-text, body .select-text, body .select-text * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: text; }
