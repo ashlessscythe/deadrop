@@ -121,5 +121,34 @@ function endSwipe(commit) {
 addEventListener('touchend', () => endSwipe(true));
 addEventListener('touchcancel', () => endSwipe(false));
 
+// ---- long press on a message: the same actions as a tap (copy, edit, reply, …), never a text selection ----
+const HOLD_MS = 450, HOLD_SLOP = 10;
+let hold = null, swallowClick = 0;
+
+addEventListener('touchstart', (e) => {
+  clearTimeout(hold?.timer);
+  hold = null;
+  swallowClick = 0;
+  if (e.touches.length !== 1 || document.querySelector('dialog[open]')) return;
+  const bubble = e.target.closest?.('.messages .msg .bubble');
+  // Controls inside a bubble (play, download, a quoted message) keep their own press.
+  if (!bubble || e.target.closest('button, a, input, .voice-wave')) return;
+  const id = bubble.closest('.msg').dataset.id;
+  hold = { x: e.touches[0].clientX, y: e.touches[0].clientY, timer: setTimeout(() => {
+    hold = null;
+    if (sw?.live) return;   // it turned into a swipe to reply
+    globalThis.DeadropNative?.haptic?.('medium');
+    swallowClick = Date.now() + 800;   // the finger lifting must not also count as a tap (it would land on the sheet's backdrop and close it)
+    document.dispatchEvent(new CustomEvent('deadrop:hold', { detail: { id } }));
+  }, HOLD_MS) };
+}, { passive: true });
+addEventListener('touchmove', (e) => {
+  if (hold && Math.hypot(e.touches[0].clientX - hold.x, e.touches[0].clientY - hold.y) > HOLD_SLOP) { clearTimeout(hold.timer); hold = null; }
+}, { passive: true });
+for (const t of ['touchend', 'touchcancel']) addEventListener(t, () => { clearTimeout(hold?.timer); hold = null; });
+addEventListener('click', (e) => { if (Date.now() < swallowClick) { swallowClick = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+// No system menu (Android) on a held message either.
+addEventListener('contextmenu', (e) => { if (e.target.closest?.('.messages .msg')) e.preventDefault(); });
+
 // Safari ignores user-scalable=no for pinch; its gesture events can still be cancelled.
 for (const t of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(t, (e) => e.preventDefault());

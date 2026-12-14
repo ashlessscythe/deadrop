@@ -855,6 +855,7 @@ function syncReplyBar() {
 }
 
 document.addEventListener('deadrop:reply', (e) => { if (ui.chat) startReply(e.detail.id, !!ui.thread); });
+document.addEventListener('deadrop:hold', (e) => { const m = ui.chat && messageById(e.detail.id); if (m && m.from !== 'sys') showActions(m); });
 
 const TICKS = { queued: ['◷', 'Waiting to send'], sent: ['✓', 'Sent'], delivered: ['✓✓', 'Delivered'], read: ['✓✓', 'Read'], failed: ['!', 'Not delivered'] };
 

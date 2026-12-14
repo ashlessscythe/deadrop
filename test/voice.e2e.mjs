@@ -173,6 +173,33 @@ await alice.waitForFunction((n) => document.querySelectorAll('.msg.me .voice').l
 await bob.waitForFunction((n) => document.querySelectorAll('.msg.them .voice').length >= 3, null, { timeout: 15000 });
 step('send from the preview');
 
+// --- a long press on any message opens its actions (and a tap still does) ---
+await alice.fill('.composer textarea', 'hold me');
+await alice.click('.composer .icon-btn.send');
+await alice.waitForSelector('.msg.me:has-text("hold me")');
+const press = (p, text, ms) => p.evaluate(async ([text, ms]) => {
+  const el = [...document.querySelectorAll('.msg .bubble')].find((b) => b.textContent.includes(text)).querySelector('.body');
+  const r = el.getBoundingClientRect();
+  const t = new Touch({ identifier: 3, target: el, clientX: r.left + 5, clientY: r.top + 5 });
+  el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+  await new Promise((r) => setTimeout(r, ms));
+  el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] }));
+  // The browser then clicks whatever is under the finger: after a long press that is the sheet's backdrop.
+  const under = document.elementFromPoint(r.left + 5, r.top + 5);
+  under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+}, [text, ms]);
+await press(alice, 'hold me', 700);
+await alice.waitForSelector('dialog.sheet[open] >> text="Copy text"');
+await alice.waitForTimeout(300);
+assert.equal(await alice.locator('dialog.sheet[open]').count(), 1, 'the lift after a long press neither closes the sheet nor opens a second one');
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+await press(alice, 'hold me', 100);   // a short tap: the click opens it, as before
+await alice.waitForSelector('dialog.sheet[open] >> text="Copy text"');
+await alice.keyboard.press('Escape');
+await alice.waitForSelector('dialog.sheet', { state: 'detached' });
+step('long press opens message actions');
+
 // --- a denied microphone gives a readable message, and nothing is stuck ---
 await alice.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError')); });
 await alice.click('.composer .icon-btn.mic');
