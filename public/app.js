@@ -889,7 +889,7 @@ function drawMessages(s, thread, peer, forceBottom) {
     if (m.from === 'sys') { out.push(h('p', { class: 'sys' }, m.body)); continue; }
     const root = m.re && !(thread && m.re === thread) ? byId.get(m.re) : null;
     const quoted = m.re && (!thread ? m.q : root);   // in a thread, a reply to the root needs no quote
-    const status = m.from === 'me' ? TICKS[m.status] : null;
+    const status = m.from === 'me' ? TICKS[shownStatus(m)] : null;
     // One chip per emoji, with a count when several people chose it.
     const tally = new Map();
     for (const [by, emoji] of Object.entries(m.reactions || {})) {
@@ -916,7 +916,7 @@ function drawMessages(s, thread, peer, forceBottom) {
         h('span', { class: 'meta' },
           m.pin ? h('span', { class: 'pinned-mark', title: 'Pinned', 'aria-label': 'Pinned' }, '📌 ') : null,
           m.edited ? 'edited · ' : '', m.expiresAt ? [icon('clock', 11), ' '] : null, timeFmt.format(m.ts),
-          status ? h('span', { class: 'ticks ' + m.status, title: status[1], 'aria-label': status[1] }, ' ' + status[0]) : null)),
+          status ? h('span', { class: 'ticks ' + shownStatus(m), title: status[1], 'aria-label': status[1] }, ' ' + status[0]) : null)),
       reacts.length || count || thread ? h('div', { class: 'under' }, reacts,
         thread ? h('button', { class: 'thread-link', type: 'button', onclick: () => startReply(m.id, true) }, 'Reply') : null,
         count ? h('button', { class: 'thread-link' + (newer ? ' fresh' : ''), type: 'button', onclick: () => (mine.length === 1 ? openThread(m.id, mine[0].peer) : showThreads()) }, icon('thread', 13), ` ${count} ${count === 1 ? 'reply' : 'replies'}`, newer ? h('span', { class: 'new-pill' }, `${newer} new`) : null) : null) : null));
@@ -1038,6 +1038,9 @@ async function saveToNotes(cid, m) {
   } catch (ex) { toast(ex.message || 'Could not save it to notes.', 5000); }
 }
 
+/** Read receipts work both ways: with sending them turned off, we don't show when others read ours either. */
+function shownStatus(m) { return m.status === 'read' && !M.settings.readReceipts ? 'delivered' : m.status; }
+
 /** When a message was sent, delivered and read, and anything else about it. */
 function showInfo(cid, m) {
   const conv = M.conversation(cid);
@@ -1045,13 +1048,16 @@ function showInfo(cid, m) {
   const row = (k, v) => (v ? h('div', { class: 'info-row' }, h('dt', {}, k), h('dd', {}, v)) : null);
   const mine = m.from === 'me';
   const who = mine ? 'You' : conv?.gid ? M.memberName(conv.id, m.from) : conv ? displayName(conv) : '';
-  const status = { queued: 'Waiting to send', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not delivered' }[m.status];
-  const known = (t, st) => (t ? full(t) : m.status === st || (st === 'delivered' && m.status === 'read') ? 'Yes' : null);
+  const st = shownStatus(m);
+  const status = { queued: 'Waiting to send', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not delivered' }[st];
+  const known = (t, k) => (t ? full(t) : st === k || (k === 'delivered' && st === 'read') ? 'Yes' : null);
+  const read = !M.settings.readReceipts ? (st === 'delivered' ? 'Hidden, because you turned off read receipts' : null)
+    : known(m.rAt, 'read') || (st === 'delivered' ? 'Not yet, or they turned off read receipts' : null);
   sheet('Message info', h('dl', { class: 'info' },
     row('From', who),
     row(mine ? 'Sent' : 'Sent (their clock)', full(m.ts)),
     mine && !conv?.gid ? row('Delivered', known(m.dAt, 'delivered')) : null,
-    mine && !conv?.gid ? row('Read', known(m.rAt, 'read') || (m.status === 'delivered' ? 'Not yet, or read receipts are off' : null)) : null,
+    mine && !conv?.gid ? row('Read', read) : null,
     mine ? row('Status', status) : null,
     mine && conv?.gid && m.reached ? row('Reached', `${m.reached} ${m.reached === 1 ? 'person' : 'people'}`) : null,
     m.edited ? row('Edited', 'Yes') : null,
@@ -1409,7 +1415,7 @@ function showSettings() {
   name.addEventListener('change', () => { if (name.value.trim()) M.setName(name.value); });
   const receipts = h('input', { type: 'checkbox', role: 'switch' });
   receipts.checked = M.settings.readReceipts;
-  receipts.addEventListener('change', () => M.setSettings({ readReceipts: receipts.checked }));
+  receipts.addEventListener('change', () => M.setSettings({ readReceipts: receipts.checked }).then(() => { if (ui.chat) renderMessages(); }));
   const notify = h('input', { type: 'checkbox', role: 'switch' });
   notify.checked = M.settings.notify && 'Notification' in window && Notification.permission === 'granted';
   notify.addEventListener('change', async () => {
@@ -1506,7 +1512,8 @@ function showSettings() {
 
   const security = h('section', { class: 'group' },
     h('h3', {}, 'Privacy'),
-    h('label', { class: 'toggle' }, h('span', {}, 'Send read receipts'), receipts));
+    h('label', { class: 'toggle' }, h('span', {}, 'Send read receipts'), receipts),
+    h('p', { class: 'muted small' }, 'When this is off, people can\'t see when you read their messages, and you can\'t see when they read yours.'));
   const eraseGroup = h('section', { class: 'group' },
     h('h3', {}, 'This device'),
     h('div', { class: 'row' },
