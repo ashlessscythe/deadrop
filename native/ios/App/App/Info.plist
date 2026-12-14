@@ -51,6 +51,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Deadrop uses the camera only to scan the QR code of someone you are connecting with.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Deadrop uses the microphone only while you record a voice message. Recordings are encrypted on this device before they are sent.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Deadrop can use Face ID to unlock your chats instead of your passphrase.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

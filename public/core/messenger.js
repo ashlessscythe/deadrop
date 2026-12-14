@@ -713,7 +713,11 @@ export class Messenger extends EventTarget {
         const file = q.file && typeof q.file === 'object' ? { name: F.safeName(String(q.file.name || 'file')), type: F.safeType(q.file.type), size: Number(q.file.size) || 0, n: Number(q.file.n) || 0, gone: true } : null;
         if (!ID_RE.test(q.id) || target || (!body && !file)) return;
         const msg = { id: q.id, from: 'me', ts: Math.min(Number(q.ts) || now, now), body, status: 'sent', reactions: {}, ...readLinks(q) };
-        if (file) msg.file = file;
+        if (file) {
+          const voice = F.parseVoice(q.file.voice, file.type);
+          if (voice) file.voice = voice;
+          msg.file = file;
+        }
         if (conv.gid && G.isIk(p.pr)) msg.pr = p.pr;
         const ops = [this.#saveOp(conv)];
         if (TTL_CHOICES.includes(q.ttl) && q.ttl) { msg.expiresAt = msg.ts + q.ttl * 1000; ops.push(this.#expiryOp(cid, msg)); }
@@ -1164,7 +1168,7 @@ export class Messenger extends EventTarget {
 
   #touch(contact, msg) {
     // Disappearing messages never leave a preview behind.
-    contact.last = { id: msg.id, ts: msg.ts, text: msg.expiresAt ? '' : (msg.body || (msg.file ? '📎 ' + msg.file.name : '')).slice(0, 80), from: msg.from };
+    contact.last = { id: msg.id, ts: msg.ts, text: msg.expiresAt ? '' : (msg.body || (msg.file?.voice ? '🎤 Voice message ' + F.voiceLabel(msg.file.voice.ms) : msg.file ? '📎 ' + msg.file.name : '')).slice(0, 80), from: msg.from };
   }
 
   /** Blank the chat-list preview if it showed this message. Returns the write needed, if any. */
@@ -1206,7 +1210,7 @@ export class Messenger extends EventTarget {
   }
 
   /**
-   * Send a file. `file` is { bytes, name, type, thumb? } as prepared by the UI (photos already
+   * Send a file. `file` is { bytes, name, type, thumb?, voice? } as prepared by the UI (photos already
    * re-encoded). Each recipient gets its own encrypted copy under its own key, uploaded to their
    * mailbox before the message that describes it is sent. `onProgress(done, total)` counts chunks.
    */
@@ -1228,6 +1232,8 @@ export class Messenger extends EventTarget {
     const tick = () => onProgress?.(++done, total);
     const base = { size: bytes.length, n, name: F.safeName(file.name), type: F.safeType(file.type) };
     if (file.thumb instanceof Uint8Array && file.thumb.length && file.thumb.length <= F.MAX_THUMB) base.thumb = file.thumb;
+    const voice = F.parseVoice(file.voice, base.type);   // a voice message: older apps ignore it and show a file
+    if (voice) base.voice = voice;
     const msgId = newId();
     const local = F.newCopy();
     const copies = new Map();

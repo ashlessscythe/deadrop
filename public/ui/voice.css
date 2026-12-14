@@ -1,0 +1,32 @@
+/* Voice messages: the mic in the composer, the recording bar, the player in a bubble. Colours come from the theme. */
+.icon-btn.mic:not(.shown) { display: none; }
+.icon-btn.mic, .icon-btn.rec-send { background: var(--accent); color: var(--accent-ink); box-shadow: var(--glow-accent, var(--glow)); }
+.icon-btn.mic:hover, .icon-btn.rec-send:hover { background: var(--accent); color: var(--accent-ink); }
+
+/* While recording, the bar takes the composer's row; the text box and buttons stay in place underneath, hidden. */
+.composer.recording > :not(.rec-bar) { visibility: hidden; }
+.rec-bar { position: absolute; inset: 0.55rem 0.6rem calc(0.55rem + var(--safe-b, 0px)); display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.rec-cancel { color: var(--danger); }
+.rec-dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--danger); flex: none; animation: rec-blink 1.2s ease-in-out infinite; }
+.rec-time { font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-size: 0.95rem; min-width: 2.6rem; }
+.rec-live { flex: 1 1 auto; min-width: 0; height: 1.8rem; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
+.rec-lvl { display: block; width: 3px; flex: none; border-radius: 2px; background: var(--accent); }
+.rec-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rec-bar.busy .rec-status { position: static; width: auto; height: auto; clip-path: none; font-size: 0.85rem; color: var(--muted); }
+.rec-bar.busy .rec-live, .rec-bar.busy .rec-dot { display: none; }
+.rec-bar.busy button { opacity: 0.4; pointer-events: none; }
+@keyframes rec-blink { 50% { opacity: 0.25; } }
+
+.voice-wrap { display: grid; gap: 0.25rem; }
+.voice { display: flex; align-items: center; gap: 0.5rem; min-width: 13rem; max-width: 100%; }
+.voice-play { width: 2.5rem; height: 2.5rem; flex: none; display: grid; place-items: center; border-radius: 50%; border: 0; cursor: pointer; background: var(--accent); color: var(--accent-ink); }
+.voice-play:disabled { cursor: progress; }
+.voice-play.off { background: var(--raised); color: var(--muted); cursor: default; }
+.voice-spin { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: voice-spin 0.8s linear infinite; }
+@keyframes voice-spin { to { transform: rotate(360deg); } }
+.voice-wave { flex: 1 1 auto; min-width: 5rem; height: 1.9rem; display: flex; align-items: center; gap: 2px; cursor: pointer; }
+.voice-wave i { display: block; flex: 1 1 0; min-width: 2px; max-width: 4px; border-radius: 2px; background: currentColor; opacity: 0.35; }
+.voice-wave i.on { opacity: 1; background: var(--accent); }
+.msg.me .voice-wave i.on { background: currentColor; }
+.voice-time { font-family: var(--font-ui); font-variant-numeric: tabular-nums; font-size: 0.75rem; opacity: 0.8; min-width: 2.2rem; text-align: right; }
+.voice-rate { flex: none; min-width: 2.4rem; min-height: 1.7rem; padding: 0 0.35rem; border-radius: 0.85rem; border: 1px solid currentColor; background: none; color: inherit; font: inherit; font-size: 0.72rem; opacity: 0.8; cursor: pointer; }
