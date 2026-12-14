@@ -75,6 +75,11 @@ device of each contact. Senders seal a message once per recipient device and onc
   (`folder`, O4); moving a note does not change its `updatedAt`. A note whose folder is missing shows at the top
   level. Older apps ignore `nfolders` and drop `folder`.
 
+- O9. Pinned chats: `pin` carries { c: their identity key | g: group id, pin: when it was pinned, or 0 to unpin }.
+  Pins live on the contact or group record (`pin`), go in backups and the link package, and never leave our own
+  devices; the relay and contacts never see them. Older apps ignore `pin`. A duress unlock opens the decoy, which
+  has its own records, so real pins never show there.
+
 ## Files (F)
 - F1. A file goes to each person once, into the mailbox of the session we paired with. When they have more than
   one device, every copy of the message names that mailbox in `file.at`; their other devices fetch from it (the

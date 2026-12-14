@@ -142,4 +142,15 @@ await test('a damaged decoy state skips what is broken and still moves on', asyn
   assert.ok(more.some((o) => o.store === 'messages'), 'nothing grew');
 });
 
+await test('about half the decoys have Mom pinned, weeks ago', () => {
+  let pinned = 0;
+  for (let i = 0; i < 40; i++) {
+    const ops = decoyOps({ name: 'A', relay: 'https://relay.example', now });
+    const pins = ops.filter((o) => o.store === 'contacts' && o.value.pin).map((o) => o.value);
+    assert.ok(pins.length <= 1);
+    if (pins.length) { pinned++; assert.equal(pins[0].name, 'Mom'); assert.ok(pins[0].pin < now - 14 * 86400e3); }
+  }
+  assert.ok(pinned > 5 && pinned < 35, `${pinned} of 40 pinned`);
+});
+
 console.log(`${n} decoy tests passed`);

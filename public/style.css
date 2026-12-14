@@ -184,6 +184,10 @@ a.btn.primary { color: var(--accent-ink); }
 .contact-preview { color: var(--muted); font-size: 0.9rem; }
 .contact-side { display: grid; justify-items: end; gap: 0.25rem; flex: none; }
 .contact-time { color: var(--muted); font-size: 0.75rem; }
+.contact-time { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pin-mark { display: inline-flex; color: var(--accent); }
+.contacts .contact { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.contact.held { background: var(--raised); transform: scale(0.98); transition: transform 0.12s ease-out; }
 .badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--accent-ink); font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
 .verified { color: var(--ok); display: inline-flex; flex: none; }
 .avatar { --hue: 30; width: 2.75rem; height: 2.75rem; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: hsl(var(--hue) 45% 32%); color: #fff; }
