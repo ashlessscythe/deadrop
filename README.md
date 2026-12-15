@@ -1,10 +1,18 @@
 # Deadrop
 
+<p align="center">
+  <a href="https://apps.apple.com/app/id6841588513"><img alt="Download on the App Store" src="https://img.shields.io/badge/App_Store-Download-0D96F6?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://deadrop.tonysapps.info/?app"><img alt="Open the web app" src="https://img.shields.io/badge/Web_app-Open-00C853?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/tonyagua"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy_me_a_coffee-Support-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
+</p>
+
 Private messenger for 1:1 and small group chats. Installable PWA with no account, phone number or email: keys are generated on the device, people connect by scanning a QR code (or opening an invite link), and chats live only in local storage.
 
 - Web app: https://deadrop.tonysapps.info
 - iPhone, iPad and Mac: "Deadrop Messenger" on the App Store, built from this repository by [.github/workflows/native.yml](.github/workflows/native.yml)
 - License: [MIT](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
+
+**Support Deadrop.** Deadrop is free, has no ads and collects nothing about you, so nobody is paying for it but me. The relay that carries everyone's encrypted messages and files runs on Cloudflare, and its bill grows as more people use it. If Deadrop is useful to you, [buying me a coffee](https://buymeacoffee.com/tonyagua) helps keep the servers running. Deadrop Pro (extra themes, in the app) helps the same way. Neither is ever needed to send, store or protect a message.
 
 This repository is everything Deadrop runs: the web app, the relay Worker, and the native app shells. The production relay and the store builds are deployed from `main` by GitHub Actions.
 
