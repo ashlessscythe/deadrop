@@ -36,3 +36,12 @@ for (const p of iaps) {
   const pr = await get(`/v1/inAppPurchasePriceSchedules/${p.id}/manualPrices?include=inAppPurchasePricePoint,territory&limit=20`);
   console.log('  manual prices', pr?.data?.length ?? 'none', (pr?.included || []).filter((x) => x.type === 'inAppPurchasePricePoints').map((x) => x.attributes.customerPrice).join(','));
 }
+// Cross-checks: the older listing, subscriptions, and whether the product sits under another app.
+const old = await get(`/v1/apps/${app.id}/inAppPurchases?limit=50`);
+console.log('older listing:', old?.data?.length ?? 'error', (old?.data || []).map((x) => `${x.attributes.productId} ${x.attributes.state}`).join(', '));
+const groups = await get(`/v1/apps/${app.id}/subscriptionGroups?limit=50`);
+console.log('subscription groups:', groups?.data?.length ?? 'error');
+const others = ((await get('/v1/apps?limit=50'))?.data || []).filter((x) => x.id !== app.id);
+let hits = 0;
+for (const o of others) hits += ((await get(`/v1/apps/${o.id}/inAppPurchasesV2?limit=50`))?.data || []).filter((x) => /deadrop/i.test(x.attributes.productId)).length;
+console.log('other apps:', others.length, 'with a deadrop product:', hits);
