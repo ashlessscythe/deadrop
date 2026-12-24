@@ -108,7 +108,7 @@ Steps 1 to 3 are done: Firebase project `deadrop-81ce5`, both files committed. W
 - Invite links (`https://deadrop.tonysapps.info/#i=…`) open the app when it is installed (universal links): `public/.well-known/apple-app-site-association` names app `LJU4593RX3.info.tonysapps.deadrop` for paths `/` with fragment `i=*`, and the app's entitlement claims `applinks:deadrop.tonysapps.info`. Links on the workers.dev address still open the website.
 
 ## Deadrop Pro in the app
-- Product: App Store Connect, the app, Monetization, In-App Purchases, "+", **Non-Consumable**, reference name "Deadrop Pro", product ID `info.tonysapps.deadrop.pro`. Needs the Paid Apps agreement (Business section) with bank and tax details.
+- Product: App Store Connect, the app, Monetization, In-App Purchases, "+", **Non-Consumable**, reference name "Deadrop Pro", product ID `info.tonysapps.deadrop.pro`. Created 2026-12-24 at $3.99 (USA base price). Needs the Paid Apps agreement (Business section) Active. Apple requires the first in-app purchase to be submitted together with a new app version; until the product exists there, the app shows "Not available in the App Store right now".
 - The app checks ownership on the device with StoreKit 2 (`@capgo/native-purchases`), remembers it for the next launch, and re-checks at each launch (refunds lock Pro again). "Restore purchase" covers new phones.
 - Web keys: the same `pro-line.js` key check as the website. The Pro server must list `capacitor://localhost` in `ALLOWED_ORIGINS`, or key checks from the app fail.
 - The "buy it on the web" link appears only when the App Store country (StoreKit storefront) is `USA`.
