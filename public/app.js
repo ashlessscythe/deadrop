@@ -1403,7 +1403,7 @@ function showReport(cid) {
     h('label', { class: 'field' }, h('span', {}, 'What is wrong'), reason),
     h('label', { class: 'field' }, h('span', {}, 'Details'), note),
     h('label', { class: 'toggle' }, h('span', {}, 'Include the last 20 messages of this chat'), include),
-    h('p', { class: 'muted small' }, 'They are sent readable, along with their name and the key that identifies them. Nothing that identifies you is sent. You can also write to deadrop@notice.tonysapps.info.'),
+    h('p', { class: 'muted small' }, 'They are sent readable, along with their name and the key that identifies them. Nothing that identifies you is sent. You can also write to support@notice.tonysapps.info.'),
     h('label', { class: 'toggle' }, h('span', {}, `Block and delete ${displayName(c)}`), block),
     err, send));
 }
