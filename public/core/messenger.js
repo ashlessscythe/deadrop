@@ -9,6 +9,7 @@ import { topUpOps, DECOY_RELAY } from './decoy.js';
 import { MailboxConnection, postMessage, fetchBundle, blobPut, blobGet } from './transport.js';
 import * as F from './files.js';
 import { b64u, unb64u, concat, pack, unpack, randomBytes, equal } from './bytes.js';
+import { validMute } from './mute.js';
 import * as G from './groups.js';
 import { readLinks, threadOf, threadMembers } from './threads.js';
 import { backupNote, wireNote } from './notes.js';
@@ -434,6 +435,10 @@ export class Messenger extends EventTarget {
     else if (p?.t === 'pin' && Number.isSafeInteger(p.pin) && p.pin >= 0) {
       const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
       if (conv && (conv.pin || 0) !== p.pin) await this.#applyPin(conv, p.pin);
+    }
+    else if (p?.t === 'mute' && validMute(p.until)) {   // a muted chat (O11)
+      const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
+      if (conv && (conv.mute || 0) !== p.until) await this.#applyMute(conv, p.until);
     }
     else if (p?.t === 'mpin' && ID_RE.test(p.id) && Number.isSafeInteger(p.pin) && p.pin >= 0) {   // a pinned message (O10)
       const conv = typeof p.g === 'string' ? this.groups.get(p.g) : typeof p.c === 'string' ? this.#ikMap().get(p.c) : null;
@@ -1456,6 +1461,28 @@ export class Messenger extends EventTarget {
       if (conv.gid) out.g = conv.gid; else out.c = b64u(conv.ik);
       await this.#syncOut(out);
     });
+  }
+
+  /**
+   * Mute a chat until a time (`FOREVER` for always), or unmute it (0). It is kept on this device's records
+   * and goes to our other devices end-to-end encrypted; the contact or group is never told (docs/SYNC.md, O11).
+   */
+  setMuted(cid, until) {
+    return this.#locked(async () => {
+      const conv = this.#need(cid);
+      if (!validMute(until)) throw new Error('That is not a time to mute for.');
+      await this.#applyMute(conv, until);
+      const out = { t: 'mute', until };
+      if (conv.gid) out.g = conv.gid; else out.c = b64u(conv.ik);
+      await this.#syncOut(out);
+    });
+  }
+
+  /** Save a mute (when it ends) or an unmute (0) on a chat. Caller holds the lock. */
+  async #applyMute(conv, until) {
+    if (until) conv.mute = until; else delete conv.mute;
+    await this.#store.tx([this.#saveOp(conv)]);
+    this.#emit('contacts', {});
   }
 
   /**

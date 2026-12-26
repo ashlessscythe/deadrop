@@ -9,6 +9,7 @@
 // from an allow-list, the same code checks a backup on the way in, and a second pass refuses any
 // structure that still names a session field.
 
+import { validMute } from './mute.js';
 import { seal, open, deriveKek } from './crypto.js';
 import { x25519 } from '../vendor/noble.js';
 import { backupNote, pickFolders, NOTE_PREFIX, NOTE_LIMITS, FOLDERS_KEY } from './notes.js';
@@ -82,6 +83,7 @@ function pickContact(v) {
     createdAt: time(v.createdAt, 'a contact'),
     last: pickLast(v.last),
     ...(Number.isSafeInteger(v.pin) && v.pin > 0 ? { pin: v.pin } : {}),
+    ...(validMute(v.mute) && v.mute > 0 ? { mute: v.mute } : {}),
   };
 }
 

@@ -82,6 +82,9 @@ device of each contact. Senders seal a message once per recipient device and onc
 - O10. Pinned messages: `mpin` carries { c | g, id: the message, pin: when it was pinned, or 0 to unpin }. The pin
   lives on our record of the message (`pin`), goes in backups, and never leaves our own devices; the other person,
   the group and the relay never see it. Older apps ignore `mpin`. The decoy vault has its own messages.
+- O11. Muted chats: `mute` carries { c | g, until: when the mute ends (8640000000000000 for always), or 0 to
+  unmute }. It lives on the contact or group record (`mute`), goes in backups, and the contact or group is never
+  told. Older apps ignore `mute`. A mute that has run out stops counting on its own.
 
 ## Files (F)
 - F1. A file goes to each person once, into the mailbox of the session we paired with. When they have more than

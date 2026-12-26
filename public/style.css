@@ -186,6 +186,8 @@ a.btn.primary { color: var(--accent-ink); }
 .contact-time { color: var(--muted); font-size: 0.75rem; }
 .contact-time { display: inline-flex; align-items: center; gap: 0.3rem; }
 .pin-mark { display: inline-flex; color: var(--accent); }
+.mute-mark { display: inline-flex; flex: none; color: var(--muted); }
+.mute-row .btn { flex: none; }
 .contacts .contact { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .contact.held { background: var(--raised); transform: scale(0.98); transition: transform 0.12s ease-out; }
 .badge { min-width: 1.35rem; height: 1.35rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--accent); color: var(--accent-ink); font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
@@ -331,6 +333,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .avatar { border-radius: var(--cut) 10px 10px 10px; background: hsl(var(--hue) 70% 10%); color: hsl(var(--hue) 100% 68%); border: 1px solid hsl(var(--hue) 90% 55%); box-shadow: 0 0 10px hsl(var(--hue) 90% 55% / 0.35); font-family: var(--font-ui); }
 [data-theme="holo"] .avatar { background: hsl(var(--hue) 80% 94%); color: hsl(var(--hue) 80% 30%); border-color: hsl(var(--hue) 70% 45%); }
 .badge { border-radius: 4px; box-shadow: var(--glow-accent); }
+.badge.quiet { background: var(--muted); color: var(--bg); box-shadow: none; }   /* unread in a muted chat */
 .dot.online { box-shadow: 0 0 8px var(--ok); }
 
 .bubble { border: 1px solid var(--theirs-border); border-radius: var(--cut) var(--radius) var(--radius) var(--radius); }

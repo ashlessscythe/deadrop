@@ -26,7 +26,9 @@ import { messageIndex, addMessage, searchMessages, searchNotes, searchChats } fr
 import { searchBar, searchButton, searchRows } from './ui/search.js';
 import { versionLabel } from './core/version.js';
 import { listOrder } from './core/pins.js';
+import { isMuted, nextMuteEnd } from './core/mute.js';
 import * as pinsUi from './ui/pins.js';
+import { muteRow, muteText } from './ui/mute.js';
 
 onProChange(() => refreshLook());
 
@@ -308,6 +310,7 @@ function showMain() {
   M.addEventListener('notice', (e) => toast(e.detail.text, 7000));
   M.addEventListener('incoming', (e) => {
     if (!M.settings.notify || document.visibilityState === 'visible' || !('Notification' in window) || Notification.permission !== 'granted') return;
+    if (isMuted(M.conversation(e.detail.cid))) return;
     // Deliberately content-free: no sender, no text.
     try { new Notification('Deadrop', { body: 'New message', tag: 'deadrop', icon: 'icon-192.png' }); } catch { /* not allowed here */ }
   });
@@ -344,8 +347,14 @@ function renderConnection() {
   ui.els.dot.setAttribute('aria-label', label);
 }
 
+let muteTimer = null;
+
 function renderList() {
   drawList();
+  // Redraw when a timed mute runs out, so its mark goes away. At most a day at a time: a longer timer would overflow.
+  clearTimeout(muteTimer);
+  const ends = nextMuteEnd([...M.contacts.values(), ...M.groups.values()]);
+  if (ends !== null) muteTimer = setTimeout(() => { if (M?.identity) renderList(); }, Math.min(ends, 86400e3) + 50);
   morphAll(ui.els.list);
 }
 
@@ -362,6 +371,7 @@ function drawList() {
   }
   ui.els.list.replaceChildren(notesRow || '', ...contacts.map((c) => {
     const reconnect = !c.gid && !c.ratchet;
+    const muted = isMuted(c);
     let preview = 'Connected. Say hello.';
     if (c.gid) preview = c.asked ? 'You were added. Open to join or decline.' : closedReason(c) || groupStatus(M, c);
     else if (c.via) preview = `Met in ${M.conversation('g_' + c.via)?.name || 'a group'}. Say hello.`;
@@ -374,11 +384,12 @@ function drawList() {
         h('span', { class: 'contact-main' },
           h('span', { class: 'contact-name' }, h('span', { class: 'clip' }, displayName(c)),
             c.gid ? h('span', { class: 'count', title: count, 'aria-label': count }, String(c.members.length)) : null,
-            c.verified && h('span', { class: 'verified', title: 'Verified' }, icon('shield', 15))),
+            c.verified && h('span', { class: 'verified', title: 'Verified' }, icon('shield', 15)),
+            muted ? h('span', { class: 'mute-mark', title: muteText(c), 'aria-label': muteText(c) }, icon('mute', 14)) : null),
           h('span', { class: 'contact-preview clip' + (reconnect ? ' reconnect' : '') }, preview)),
         h('span', { class: 'contact-side' },
           h('span', { class: 'contact-time' }, c.pin ? h('span', { class: 'pin-mark', title: 'Pinned', 'aria-label': 'Pinned' }, icon('pin', 13)) : null, c.last ? listTime(c.last.ts) : ''),
-          c.unread ? h('span', { class: 'badge', 'aria-label': `${c.unread} unread` }, String(c.unread > 99 ? '99+' : c.unread)) : null)));
+          c.unread ? h('span', { class: 'badge' + (muted ? ' quiet' : ''), 'aria-label': `${c.unread} unread` }, String(c.unread > 99 ? '99+' : c.unread)) : null)));
   }));
 }
 
@@ -1358,6 +1369,7 @@ function showContact(cid) {
     h('div', { class: 'profile' }, avatar(c, 'big'), c.name && c.alias ? h('p', { class: 'muted small' }, `They call themselves “${c.name}”.`) : null),
     h('label', { class: 'field' }, h('span', {}, 'Your name for them'), alias),
     pinsUi.pinSwitch(M, cid),
+    muteRow(M, cid),
     h('section', { class: 'group' },
       h('h3', {}, 'Safety number'),
       h('div', { class: 'safety', 'aria-label': 'Safety number' }, M.safetyNumber(cid).map((g) => h('span', {}, g))),
