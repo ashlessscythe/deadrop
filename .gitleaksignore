@@ -1,0 +1,9 @@
+# Findings gitleaks reports in the first commit that are not keys. Checked by hand 2026-12-26.
+# "Deploy relay" scans the whole history when it is started by hand or by app-version.yml, so old commits count.
+# Each line names one commit, file, rule and line, so a real key anywhere else still fails the scan.
+
+# The spec describing the file encryption ("fresh random 32-byte key: ..."), no key value.
+3d323c9e005272ae7833f75d9207df4d14a00c38:docs/SPEC.md:generic-api-key:138
+# Test assertions that compare a list's length ("keys.length").
+3d323c9e005272ae7833f75d9207df4d14a00c38:test/files.e2e.mjs:generic-api-key:143
+3d323c9e005272ae7833f75d9207df4d14a00c38:test/files.e2e.mjs:generic-api-key:144
