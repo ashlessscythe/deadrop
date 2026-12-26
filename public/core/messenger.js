@@ -9,7 +9,7 @@ import { topUpOps, DECOY_RELAY } from './decoy.js';
 import { MailboxConnection, postMessage, fetchBundle, blobPut, blobGet } from './transport.js';
 import * as F from './files.js';
 import { b64u, unb64u, concat, pack, unpack, randomBytes, equal } from './bytes.js';
-import { validMute } from './mute.js';
+import { isMuted, validMute } from './mute.js';
 import * as G from './groups.js';
 import { readLinks, threadOf, threadMembers } from './threads.js';
 import { backupNote, wireNote } from './notes.js';
@@ -58,6 +58,7 @@ export function ttlLabel(ttl) {
 export class Messenger extends EventTarget {
   #store; #conn; #lock = Promise.resolve(); #flushing = false; #flushTimer = null; #sweepTimer = null;
   #ownDevices = []; #devByTok = new Map();
+  #muting = Promise.resolve();
   #receipts = new Map(); #receiptTimer = null; #seq = 0; #dead = false; #flushAgain = false; #byTok = new Map(); #devTok = new Map(); #expiries = []; #intros = {};
   contacts = new Map(); invites = new Map();
   groups = new Map();  // gid -> group record (see docs/SPEC.md, G1). Its conversation id is 'g_' + gid.
@@ -110,7 +111,7 @@ export class Messenger extends EventTarget {
     this.#conn = new MailboxConnection({
       relay: this.mailbox.relay, sid: b64u(this.mailbox.sid), token: this.mailbox.token,
       onMessage: (m) => this.#locked(() => this.#receive(m)),
-      onState: (s) => { this.#emit('connection', { state: s }); if (s === 'online') { this.#flush(); this.#after(() => this.#introduce()); this.#after(() => this.#announceDevices()); } },
+      onState: (s) => { this.#emit('connection', { state: s }); if (s === 'online') { this.#flush(); this.syncMutes(); this.#after(() => this.#introduce()); this.#after(() => this.#announceDevices()); } },
     });
     addEventListener('online', this.#flushNow);
     this.#sweepTimer = setInterval(() => this.#sweep(), 15000);
@@ -372,6 +373,7 @@ export class Messenger extends EventTarget {
     for (const g of this.groups.values()) if (this.#swapIk(g, oldIk, newIk)) ops.push(this.#saveOp(g));
     await this.#store.tx(ops);
     this.#conn.request({ t: 'revoke', tok: oldTok }).catch(() => {});
+    this.syncMutes();
     this.#flush();
     this.#emit('message', { cid: contact.id, msg: note });
     this.#emit('contacts', {});
@@ -916,6 +918,7 @@ export class Messenger extends EventTarget {
         this.#outboxOp({ id: existing.id, peer: dev.peer }, concat(Uint8Array.of(C.TYPE_HANDSHAKE), init.prefix, first.wire)),
       ]);
       this.#devTok.set(myTok, { contact: existing, dev });
+      this.syncMutes();
       this.#flush();
       return existing;
     }
@@ -941,6 +944,7 @@ export class Messenger extends EventTarget {
     }
     this.contacts.set(contact.id, contact);
     this.#byTok.set(contact.myTok, contact);
+    this.syncMutes();
     this.#emit('contacts', introduced ? { introduced: contact.id } : { added: contact.id });
   }
 
@@ -975,6 +979,7 @@ export class Messenger extends EventTarget {
       Object.assign(sess, { peer: { relay: relay.origin, sid: hello.sid, tok: hello.tok }, myTok: tokStr, ratchet: first.state });
       await this.#store.tx([{ store: 'contacts', key: contact.id, value: contact }]);
       this.#conn.request({ t: 'revoke', tok: oldTok }).catch(() => {});
+      this.syncMutes();
       await this.#sendTo(contact, sess, this.#profileMsg());
       return;
     }
@@ -996,6 +1001,7 @@ export class Messenger extends EventTarget {
       ]);
       this.invites.delete(tokStr);
       this.#devTok.set(tokStr, { contact: existing, dev });
+      this.syncMutes();
       this.#conn.request({ t: 'unbundle', tok: tokStr }).catch(() => {});
       await this.#sendTo(existing, dev, this.#profileMsg());
       return;
@@ -1482,7 +1488,37 @@ export class Messenger extends EventTarget {
   async #applyMute(conv, until) {
     if (until) conv.mute = until; else delete conv.mute;
     await this.#store.tx([this.#saveOp(conv)]);
+    this.syncMutes();
     this.#emit('contacts', {});
+  }
+
+  /**
+   * Ask our mailbox not to push for messages from muted contacts, so they stay silent while Deadrop is closed.
+   * Only the send tokens we gave a contact are named, and only while closed-app alerts are on. Muted groups are
+   * never sent: their members' tokens, muted together, would show the relay who is in the group. `kv/mutes`
+   * holds what the relay was last told, so a change made offline is sent on the next connection. Never rejects.
+   */
+  syncMutes() {
+    this.#muting = this.#muting.then(() => this.#tellMutes()).catch(() => {});
+    return this.#muting;
+  }
+
+  async #tellMutes() {
+    if (this.#dead || this.#conn.state !== 'online') return;
+    const told = (await this.#store.get('kv', 'mutes')) || {};
+    const want = {};
+    if ((await this.#store.get('kv', 'push'))?.on) {
+      for (const c of this.contacts.values()) {
+        if (!isMuted(c)) continue;
+        for (const tok of [c.myTok, ...(c.devs || []).map((d) => d.myTok)]) if (tok) want[tok] = c.mute;
+      }
+    }
+    for (const tok of new Set([...Object.keys(told), ...Object.keys(want)])) {
+      if ((want[tok] || 0) === (told[tok] || 0)) continue;
+      if (want[tok] || told[tok] > Date.now()) await this.#conn.request({ t: 'mute', tok, until: want[tok] || 0 });   // one that ran out needs no unmute
+      if (want[tok]) told[tok] = want[tok]; else delete told[tok];
+      await this.#store.put('kv', 'mutes', told);
+    }
   }
 
   /**

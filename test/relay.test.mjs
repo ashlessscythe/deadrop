@@ -177,6 +177,34 @@ assert.equal(await nopush.closed, 4401);
 p2.send({ t: "destroy", rid: ++rid });
 await p2.next();
 
+// Muting a sender: a granted token stays usable, whatever the mute; bad times are refused; an unknown token is
+// answered the same and does not become a way in. (That a mute skips the push is in test/mute-relay.test.mjs.)
+{
+  const ms = id(), mtok = id();
+  const q = connect(ms);
+  await q.open;
+  q.send({ t: 'auth', token: b64u(randomBytes(32)) });
+  assert.deepEqual(await q.next(), { t: 'ready' });
+  q.send({ t: 'mute', rid: 1, tok: mtok, until: Date.now() + 3600e3 });
+  assert.deepEqual(await q.next(), { t: 'ok', rid: 1 });
+  assert.equal((await post(ms, mtok, new Uint8Array([1]))).status, 404, 'muting grants nothing');
+  q.send({ t: 'grant', rid: 2, tok: mtok });
+  assert.deepEqual(await q.next(), { t: 'ok', rid: 2 });
+  let r = 2;
+  for (const until of [-1, 1.5, 'x', null, undefined, 8640000000000001]) {
+    q.send({ t: 'mute', rid: ++r, tok: mtok, until });
+    assert.deepEqual(await q.next(), { t: 'err', rid: r, error: 'bad time' }, String(until));
+  }
+  for (const until of [8640000000000000, Date.now() + 60e3, 5, 0]) {
+    q.send({ t: 'mute', rid: ++r, tok: mtok, until });
+    assert.deepEqual(await q.next(), { t: 'ok', rid: r });
+    assert.equal((await post(ms, mtok, new Uint8Array([2]))).status, 202, 'a muted sender still delivers');
+    assert.equal((await q.next()).t, 'msg');
+  }
+  q.send({ t: 'destroy', rid: ++r });
+  await q.next();
+}
+
 // Message ids keep increasing after messages are acknowledged and after the owner reconnects,
 // so a late ack can never remove a newer message.
 {

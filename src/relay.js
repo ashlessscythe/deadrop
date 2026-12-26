@@ -51,6 +51,7 @@ const MESSAGE_TTL = 30 * 86400e3;
 const IDLE_TTL = 180 * 86400e3;      // an untouched mailbox is erased after this
 const SWEEP_EVERY = 86400e3;
 const ACK_WAIT = 2000;               // ms a live socket gets to acknowledge a message before the owner is pushed anyway
+const MAX_TIME = 8640000000000000;   // the last time a Date can hold: "muted always"
 const SEQ_BLOCK = 1000;              // message ids are reserved on disk this many at a time (see Mailbox.#queue)
 
 // Rate limits (Workers Rate Limiting bindings, see wrangler.jsonc). Keys are mailbox ids and send
@@ -219,12 +220,14 @@ export class Mailbox extends DurableObject {
 
   /**
    * Store one ciphertext and hand it to the owner's socket. Pushes the owner's device unless `quiet`
-   * (the sender's app marks receipts quiet: nobody wants a notification because a message was read).
+   * (the sender's app marks receipts quiet: nobody wants a notification because a message was read) or the
+   * owner has muted this sender. The sender gets the same answer either way.
    * Resolves to an HTTP status.
    */
   async deliver(tok, body, relayOrigin, quiet = false) {
     const store = this.ctx.storage;
-    if (!(await store.get('t:' + tok))) return 404;
+    const grant = await store.get('t:' + tok);   // 1, or when the owner's mute of this sender ends
+    if (!grant) return 404;
     const q = await this.#queue();
     if (q.count >= MAX_QUEUED) return 507;
     const id = q.next++;
@@ -241,7 +244,7 @@ export class Mailbox extends DurableObject {
     // Not awaited: the sender must not be able to tell from timing whether the owner is offline.
     // A socket can look open while its device is asleep (a phone suspends a backgrounded app before its
     // close frame goes out), so a message handed to a socket still gets a push if it is not acknowledged soon.
-    if (!quiet) this.ctx.waitUntil(live ? this.#pushIfUnacked(seqKey(id), relayOrigin) : this.#push(relayOrigin));
+    if (!quiet && !(grant > Date.now())) this.ctx.waitUntil(live ? this.#pushIfUnacked(seqKey(id), relayOrigin) : this.#push(relayOrigin));
     return 202;
   }
 
@@ -380,7 +383,8 @@ export class Mailbox extends DurableObject {
       }
       case 'grant': {
         if (!tokOk) return fail('bad token');
-        const puts = { ['t:' + tok]: 1 };
+        const held = await store.get('t:' + tok);
+        const puts = { ['t:' + tok]: held || 1 };
         if (msg.bundle !== undefined) {
           if (typeof msg.bundle !== 'string' || msg.bundle.length > MAX_BUNDLE * 2) return fail('bad bundle');
           let bundle;
@@ -388,7 +392,7 @@ export class Mailbox extends DurableObject {
           if (bundle.length > MAX_BUNDLE) return fail('bad bundle');
           puts['b:' + tok] = bundle;
         }
-        if (!(await store.get('t:' + tok))) {
+        if (!held) {
           const tokens = await store.list({ prefix: 't:', limit: MAX_TOKENS + 1 });
           if (tokens.size >= MAX_TOKENS) return fail('too many tokens');
         }
@@ -403,6 +407,14 @@ export class Mailbox extends DurableObject {
         if (!tokOk) return fail('bad token');
         await store.delete(['t:' + tok, 'b:' + tok]);
         return ok();
+      case 'mute': {   // no pushes for messages on this send token until a time, or 0 to push again
+        if (!tokOk) return fail('bad token');
+        if (!Number.isSafeInteger(msg.until) || msg.until < 0 || msg.until > MAX_TIME) return fail('bad time');
+        const held = await store.get('t:' + tok);
+        const next = msg.until > Date.now() ? msg.until : 1;
+        if (held && held !== next) await store.put('t:' + tok, next);   // a token that is gone needs no mute
+        return ok();
+      }
       case 'push-set':
         if (!validEndpoint(msg.endpoint)) return fail('bad endpoint');
         this.#pushLast = 0;

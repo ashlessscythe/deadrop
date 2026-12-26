@@ -142,6 +142,16 @@ await b.waitForSelector('.msg.me:has-text("from the phone")', { timeout: 30000 }
 await c.waitForSelector('.msg:has-text("from the phone")', { timeout: 30000 });
 step('sent messages show on both of Alice\'s devices');
 
+// A chat muted on one device is muted on the other, and unmuted the same way.
+await a.click('.pane.chat .icon-btn[aria-label="Contact details"]');
+await a.click('.mute-row button:has-text("Mute…")');
+await a.click('dialog.sheet[data-kind=mute] .action:has-text("Always")');
+await b.waitForSelector('.contact:has-text("Carol") .mute-mark', { state: 'attached', timeout: 30000 });
+await a.click('.mute-row button:has-text("Unmute")');
+await b.waitForSelector('.contact:has-text("Carol") .mute-mark', { state: 'detached', timeout: 30000 });
+await a.click('dialog.sheet .sheet-head .icon-btn[aria-label="Close"]');
+step('muting syncs to the other device');
+
 // A note made on one device appears on the other.
 await a.click('.pane.chat > .bar .icon-btn[aria-label^="Back"]').catch(() => {});
 await a.click('.bar .icon-btn[aria-label^="New chat"]');

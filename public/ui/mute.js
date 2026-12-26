@@ -7,6 +7,7 @@ import { native } from '../core/platform.js';
 import { MUTE_CHOICES, FOREVER, isMuted, muteUntil } from '../core/mute.js';
 
 export const canMute = (c) => !c.gid || !native;
+export const NO_GROUP_MUTE = 'A group cannot be muted in the app: alerts come from the relay, which cannot tell group messages apart.';
 
 const at = (ts) => new Date(ts).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 /** "Muted", or "Muted until Tue 3:05 PM". */
@@ -29,7 +30,7 @@ export function muteSheet(M, cid, done) {
   const s = sheet(`Mute ${c.gid ? c.name || 'group' : displayName(c)}`, [
     h('p', { class: 'muted small' }, c.gid
       ? 'No alerts for this group while Deadrop is open in the background. While Deadrop is closed, a message can still alert you, because the relay cannot tell group messages apart.'
-      : 'No alerts for messages from them, including in groups you share while Deadrop is closed. They are not told.'),
+      : 'You get no alerts when they message you. While Deadrop is closed, that includes their messages in groups you share. They are not told.'),
     h('div', { class: 'actions' }, MUTE_CHOICES.map((m) => h('button', { class: 'action', type: 'button', onclick: () => { s.close(); set(M, cid, muteUntil(m.ms)).then(done); } }, m.label))),
   ]);
   s.el.dataset.kind = 'mute';
