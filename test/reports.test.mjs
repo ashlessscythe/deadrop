@@ -88,18 +88,12 @@ assert.match(mails[0].subject, /1 abuse report waiting/);
 assert.ok(!/Eve|secret words|AAAA|BBBB/.test(JSON.stringify(mails[0])), 'no names, keys or messages in the email');
 assert.equal((await box.list()).length, 2);
 const failing = new Reports({ storage: fakeStorage(), waitUntil: (p) => pending.push(p) }, mailEnv);
-const logged = [], realError = console.error;
-console.error = (...a) => logged.push(a.join(' '));
 for (const bad of [() => new Response('domain not verified', { status: 403 }), () => { throw new Error('offline'); }]) {
   answer = bad;
   assert.equal(await failing.add(one), 204, 'a failed email still stores the report');
   await Promise.all(pending);
 }
-console.error = realError;
 assert.equal(mails.length, 3, 'after a failure the next report tries again');
-assert.match(logged[0], /403 domain not verified/);
-assert.match(logged[1], /offline/);
-assert.ok(!logged.join().includes('test-key'), 'the key is never logged');
 assert.equal((await failing.list()).length, 2);
 // Without the key nothing is sent.
 const keyless = new Reports({ storage: fakeStorage(), waitUntil: (p) => pending.push(p) }, {});

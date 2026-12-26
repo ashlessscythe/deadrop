@@ -24,7 +24,7 @@
 // New reports also send the operator a short email through Resend (RESEND_API_KEY secret; without it no
 // email is sent), at most one per MAIL_GAP. It says only how many reports are waiting and their reasons: no names,
 // keys or messages travel by email. If sending fails the report is still
-// stored, the reason goes to the Worker's log, and the next report tries again.
+// stored and the next report tries again; nothing is logged here (Resend's dashboard lists refused requests).
 
 import { DurableObject } from 'cloudflare:workers';
 
@@ -103,9 +103,8 @@ export class Reports extends DurableObject {
           text: `There ${waiting.length === 1 ? 'is 1 report' : `are ${waiting.length} reports`} waiting on the relay.\n\n${lines}\n\nRead them with the REPORTS_TOKEN (see README.md, "Abuse reports"):\ncurl -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports\n\nThis email holds no names, keys or messages.\n`,
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-    } catch (e) {   // the reports are still there
-      console.error('report email not sent:', e?.message);
+      if (!res.ok) throw new Error('refused');
+    } catch {   // the reports are still there; let the next one try again
       await store.delete('mailedAt');
     }
   }
