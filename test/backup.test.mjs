@@ -222,6 +222,15 @@ await test('restore writes a new mailbox, session-less contacts and nothing from
   assert.deepEqual(get(late, 'kv', 'expiries'), []);
 });
 
+await test('a muted chat stays muted through a backup; a damaged mute is dropped', () => {
+  const src = unpack(pack(contents));
+  src.contacts[0].mute = 8640000000000000;
+  src.contacts[1].mute = 'soon';
+  const out = B.backupContents(src, src.exportedAt);
+  assert.equal(out.contacts[0].mute, 8640000000000000);
+  assert.ok(!('mute' in out.contacts[1]));
+});
+
 await test('a pinned chat stays pinned through a backup; a damaged pin is dropped', () => {
   const src = unpack(pack(contents));
   src.contacts[0].pin = 1700000050000;

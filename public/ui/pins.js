@@ -1,8 +1,11 @@
 // Pinning a chat from the chat list: hold a row on a phone, or right-click it (or the Menu key) on a
-// computer, for a short menu with Pin to top / Unpin. The chat's details sheet has the same switch.
+// computer, for a short menu with Pin to top / Unpin and Mute / Unmute (ui/mute.js). The chat's details
+// sheet has the same choices.
 // Holding never opens the chat: the tap that ends a hold is dropped.
 
 import { h, sheet, toast, haptic, displayName } from './dom.js';
+import { isMuted } from '../core/mute.js';
+import { canMute, muteSheet, unmute } from './mute.js';
 
 const HOLD_MS = 450;   // a little longer than a notes hold, so a slow tap still opens the chat
 const SLOP = 10;       // px a finger may drift before the hold becomes a scroll
@@ -30,6 +33,7 @@ export function chatMenu(M, cid, { details } = {}) {
   const act = (label, fn) => h('button', { class: 'action', type: 'button', onclick: () => { s.close(); fn(); } }, label);
   const s = sheet(c.gid ? c.name || 'Group' : displayName(c), h('div', { class: 'actions' },
     act(c.pin ? 'Unpin' : 'Pin to top', () => togglePin(M, cid)),
+    isMuted(c) ? act('Unmute', () => unmute(M, cid)) : canMute(c) ? act('Mute…', () => muteSheet(M, cid)) : null,
     details ? act(c.gid ? 'Group details' : 'Contact details', () => details(cid)) : null));
   s.el.dataset.kind = 'chat-menu';
   return s;

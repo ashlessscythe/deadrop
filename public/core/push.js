@@ -46,6 +46,7 @@ export async function enable(M) {
     const endpoint = nativeTarget(await native.push.enable());
     await M.relayRequest({ t: 'push-set', endpoint });
     await setState(M, { on: true, endpoint });
+    M.syncMutes();   // muted contacts stay silent from the first alert
     return;
   }
   const why = unsupportedReason();
@@ -58,6 +59,7 @@ export async function enable(M) {
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   await M.relayRequest({ t: 'push-set', endpoint: sub.endpoint });
   await setState(M, { on: true, endpoint: sub.endpoint });
+  M.syncMutes();
 }
 
 /** Ask the relay to send one alert now. Resolves to one plain sentence saying what happened. */
@@ -73,6 +75,7 @@ export async function disable(M) {
     await M.relayRequest({ t: 'push-clear' });
     await native.push.disable();
     await setState(M, { on: false });
+    M.syncMutes();   // no alerts, so the relay need not know who is muted
     return;
   }
   try {
@@ -81,6 +84,7 @@ export async function disable(M) {
   } catch { /* nothing to unsubscribe */ }
   await M.relayRequest({ t: 'push-clear' });
   await setState(M, { on: false });
+  M.syncMutes();
 }
 
 /** After unlock: if the browser's endpoint changed (or the relay was reset), tell the relay again. Never throws. */
