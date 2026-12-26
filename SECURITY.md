@@ -7,7 +7,7 @@ Deadrop has **not** had an independent security audit. Please read the "Known li
 Please report security problems privately, not in a public issue:
 
 - GitHub: the "Report a vulnerability" button on this repository's Security tab, or
-- email deadrop@notice.tonysapps.info
+- email support@notice.tonysapps.info
 
 Include what you found, how to reproduce it, and which version (web, iOS, Mac, Android) it affects. You will get a reply as soon as possible, and credit in the fix if you want it.
 

@@ -39,7 +39,7 @@ const MAX_MESSAGES = 20, MAX_TEXT = 2000, MAX_NOTE = 1000, MAX_NAME = 48;
 const SID = /^[A-Za-z0-9_-]{22}$/;
 const KEY = /^[A-Za-z0-9_-]{40,64}$/;
 
-export const MAIL_TO = 'deadrop@notice.tonysapps.info';
+export const MAIL_TO = 'support@notice.tonysapps.info';
 export const MAIL_FROM = 'relay@notice.tonysapps.info';
 export const MAIL_GAP = 15 * 60e3;
 
