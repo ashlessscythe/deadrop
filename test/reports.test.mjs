@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 register('data:text/javascript,' + encodeURIComponent(`
 export async function resolve(s, c, next) { return s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, c); }`));
-const { cleanReport, handleReports, MAX_REPORT, Reports, MAIL_TO, PER_KEY } = await import('../src/reports.js');
+const { cleanReport, handleReports, MAX_REPORT, Reports, MAIL_TO, MAIL_API, PER_KEY } = await import('../src/reports.js');
 
 const key = 'A'.repeat(43), sid = 'B'.repeat(22);
 const base = { reason: 'spam', note: 'n', reported: { name: 'Eve', key, relay: 'https://deadrop.tonysapps.info/x', sid } };
@@ -70,20 +70,43 @@ function fakeStorage() {
 }
 const mails = [], pending = [];
 const ctx = { storage: fakeStorage(), waitUntil: (p) => pending.push(p) };
-const box = new Reports(ctx, { REPORT_EMAIL: { send: async (m) => { mails.push(m); return { messageId: 'x' }; } } });
+const realFetch = globalThis.fetch;
+let answer = () => Response.json({ id: 'x' });
+globalThis.fetch = async (url, init) => { mails.push({ url, headers: new Headers(init.headers), ...JSON.parse(init.body) }); return answer(); };
+const mailEnv = { RESEND_API_KEY: 'test-key' };
+const box = new Reports(ctx, mailEnv);
 const one = cleanReport({ ...base, messages: [{ from: 'reported', text: 'secret words', at: 1 }] });
 assert.equal(await box.add(one), 204);
 assert.equal(await box.add(cleanReport({ ...base, reason: 'harassment' })), 204);
 await Promise.all(pending);
 assert.equal(mails.length, 1, 'one email per gap');
 assert.equal(mails[0].to, MAIL_TO);
+assert.equal(mails[0].url, MAIL_API);
+assert.equal(mails[0].headers.get('Authorization'), 'Bearer test-key');
+assert.ok(mails[0].headers.get('User-Agent'), 'Resend refuses requests without one');
 assert.match(mails[0].subject, /1 abuse report waiting/);
 assert.ok(!/Eve|secret words|AAAA|BBBB/.test(JSON.stringify(mails[0])), 'no names, keys or messages in the email');
 assert.equal((await box.list()).length, 2);
-const failing = new Reports({ storage: fakeStorage(), waitUntil: (p) => pending.push(p) }, { REPORT_EMAIL: { send: async () => { throw Object.assign(new Error('no'), { code: 'E_SENDER_DOMAIN_NOT_AVAILABLE' }); } } });
-assert.equal(await failing.add(one), 204, 'a failed email still stores the report');
+const failing = new Reports({ storage: fakeStorage(), waitUntil: (p) => pending.push(p) }, mailEnv);
+const logged = [], realError = console.error;
+console.error = (...a) => logged.push(a.join(' '));
+for (const bad of [() => new Response('domain not verified', { status: 403 }), () => { throw new Error('offline'); }]) {
+  answer = bad;
+  assert.equal(await failing.add(one), 204, 'a failed email still stores the report');
+  await Promise.all(pending);
+}
+console.error = realError;
+assert.equal(mails.length, 3, 'after a failure the next report tries again');
+assert.match(logged[0], /403 domain not verified/);
+assert.match(logged[1], /offline/);
+assert.ok(!logged.join().includes('test-key'), 'the key is never logged');
+assert.equal((await failing.list()).length, 2);
+// Without the key nothing is sent.
+const keyless = new Reports({ storage: fakeStorage(), waitUntil: (p) => pending.push(p) }, {});
+assert.equal(await keyless.add(one), 204);
 await Promise.all(pending);
-assert.equal((await failing.list()).length, 1);
+assert.equal(mails.length, 3);
+globalThis.fetch = realFetch;
 
 // At most PER_KEY stored reports about one identity key; the rest are answered the same and dropped.
 {

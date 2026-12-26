@@ -21,9 +21,10 @@
 // At most PER_KEY reports about one identity key are stored at once. Past that a report is answered as if it
 // were stored (204) but dropped, so a flood about one person neither piles up nor learns what landed.
 //
-// New reports also send the operator a short email (REPORT_EMAIL binding, Cloudflare Email Service),
-// at most one per MAIL_GAP. It says only how many reports are waiting and their reasons: no names,
-// keys or messages travel by email. If sending fails the report is still stored.
+// New reports also send the operator a short email through Resend (RESEND_API_KEY secret; without it no
+// email is sent), at most one per MAIL_GAP. It says only how many reports are waiting and their reasons: no names,
+// keys or messages travel by email. If sending fails the report is still
+// stored, the reason goes to the Worker's log, and the next report tries again.
 
 import { DurableObject } from 'cloudflare:workers';
 
@@ -40,7 +41,8 @@ const SID = /^[A-Za-z0-9_-]{22}$/;
 const KEY = /^[A-Za-z0-9_-]{40,64}$/;
 
 export const MAIL_TO = 'support@notice.tonysapps.info';
-export const MAIL_FROM = 'relay@notice.tonysapps.info';
+export const MAIL_FROM = 'Deadrop relay <relay@notice.tonysapps.info>';
+export const MAIL_API = 'https://api.resend.com/emails';
 export const MAIL_GAP = 15 * 60e3;
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -81,7 +83,7 @@ export class Reports extends DurableObject {
   /** Tell the operator that reports are waiting. Never throws; the report is already stored. */
   async #mail() {
     const store = this.ctx.storage;
-    if (!this.env.REPORT_EMAIL) return;
+    if (!this.env.RESEND_API_KEY) return;
     const now = Date.now();
     if (now - ((await store.get('mailedAt')) || 0) < MAIL_GAP) return;
     await store.put('mailedAt', now);
@@ -90,12 +92,22 @@ export class Reports extends DurableObject {
     for (const r of waiting) reasons[r.reason] = (reasons[r.reason] || 0) + 1;
     const lines = Object.entries(reasons).map(([k, n]) => `  ${k}: ${n}`).join('\n');
     try {
-      await this.env.REPORT_EMAIL.send({
-        to: MAIL_TO, from: { email: MAIL_FROM, name: 'Deadrop relay' },
-        subject: `Deadrop: ${waiting.length} abuse report${waiting.length === 1 ? '' : 's'} waiting`,
-        text: `There ${waiting.length === 1 ? 'is 1 report' : `are ${waiting.length} reports`} waiting on the relay.\n\n${lines}\n\nRead them with the REPORTS_TOKEN (see workers/deadrop/README.md, "Abuse reports"):\ncurl -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports\n\nThis email holds no names, keys or messages.\n`,
+      // Resend refuses requests without a User-Agent, and Workers' fetch sends none by default.
+      const res = await fetch(MAIL_API, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'User-Agent': 'deadrop-relay' },
+        signal: AbortSignal.timeout(10e3),
+        body: JSON.stringify({
+          to: MAIL_TO, from: MAIL_FROM,
+          subject: `Deadrop: ${waiting.length} abuse report${waiting.length === 1 ? '' : 's'} waiting`,
+          text: `There ${waiting.length === 1 ? 'is 1 report' : `are ${waiting.length} reports`} waiting on the relay.\n\n${lines}\n\nRead them with the REPORTS_TOKEN (see README.md, "Abuse reports"):\ncurl -H "Authorization: Bearer $REPORTS_TOKEN" https://deadrop.tonysapps.info/relay/v1/reports\n\nThis email holds no names, keys or messages.\n`,
+        }),
       });
-    } catch { /* not configured or refused: the reports are still there */ }
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    } catch (e) {   // the reports are still there
+      console.error('report email not sent:', e?.message);
+      await store.delete('mailedAt');
+    }
   }
   async list() {
     return [...(await this.ctx.storage.list({ prefix: 'r:' })).values()].sort((a, b) => b.at - a.at).map(({ at, ...r }) => r);

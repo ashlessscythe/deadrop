@@ -11,8 +11,6 @@
     "run_worker_first": ["/relay/*"]
   },
   "durable_objects": { "bindings": [{ "name": "MAILBOX", "class_name": "Mailbox" }, { "name": "PUSH_CONFIG", "class_name": "PushConfig" }, { "name": "REPORTS", "class_name": "Reports" }] },
-  // Short "reports waiting" emails to the operator (src/reports.js). Sender domain: notice.tonysapps.info, onboarded to Email Sending.
-  "send_email": [{ "name": "REPORT_EMAIL" }],
   // Rate limits (src/relay.js, src/reports.js). Per Cloudflare location, approximate; period is 10 or 60 seconds.
   // namespace_id must be unique in the Cloudflare account (other workers there must not reuse 2101-2104).
   "ratelimits": [
